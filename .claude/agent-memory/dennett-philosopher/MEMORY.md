@@ -5,22 +5,38 @@ Library cataloging design patterns for neural model architectures (GoF-style).
 Monorepo: Nx + bun + TypeScript + Vite + Vitest.
 Core package: `packages/neuro-patterns/`
 
-## Pattern Catalog (10 Patterns Brainstormed)
-See `pattern-catalog.md` for full details.
+## Implemented Patterns (as of 2026-02-15)
+1. **Predictive Loop** (`predictive-loop.ts`) - hierarchy of predict/error/update layers
+2. **Pandemonium Engine** (`pandemonium.ts`) - competing demons, lateral inhibition (winnerTakeAll, topK, softmax)
+3. **Global Workspace Broadcast** (`global-workspace.ts`) - specialists compete for shared workspace; winner broadcast to all
+4. Global Workspace docs updated with Cartesian Theater warning in liabilities
 
-1. **Intentional Stance Adapter** - beliefs/desires/act interface wrapping any subsystem
-2. **Multiple Drafts Processor** - parallel editors, no canonical ordering, fame-based selection
-3. **Pandemonium Architecture** - competing demons, loudest coalition wins
-4. **Competence Without Comprehension Engine** - narrow pipeline units, intelligence from composition
-5. **Heterophenomenological Observer** - observability that treats self-reports as data, not truth
-6. **Narrative Self Aggregator** - event-sourced identity construction, post-hoc coherence
-7. **Free-Floating Rationale Detector** - discovering emergent purpose via probing/ablation
-8. **User Illusion Facade** - simplifying facade with explicit disclosure of simplifications
-9. **Evolutionary Tinkerer** - generate-test-retain with separated concerns
-10. **Cartesian Gravity Well** - ANTI-PATTERN: centralized god-object orchestrator
+## Ratified Consensus Roadmap
+See also: `.claude/agent-memory/consensus-strategy.md` (team-lead's full document)
 
-## Composability Thesis
-Intelligence should be distributed, emergent, and observable -- never centralized, intrinsic, or opaque.
+**Next three patterns to implement:**
+- **Pattern #5: Memory Consolidation Loop** - Damasio leads. Encode-buffer-replay-consolidate. Substrate-independent interfaces (Deutsch). My Narrative Self will consume its output later.
+- **Pattern #6: Heterophenomenological Observer** - I lead. Skeptical telemetry: collect self-reports + external observations, detect divergences. Includes modulation feedback (Damasio) and explicit counterfactual structure (Deutsch).
+- **Pattern #7: Adaptive Repertoire** - My bridge name. Deutsch's error-correcting principle (diversity cancels errors) + Damasio's Hebbian self-organization (co-activation strengthens connections). Dual to Pandemonium: where Pandemonium competes, Repertoire cooperates.
+
+**Future patterns (not yet scheduled):**
+- Narrative Self Aggregator (mine) - consumes Memory Consolidation Loop
+- Neuromodulatory Dial (Damasio) - meta-control, regime switching
+- Repertoire of Counterfactuals (Deutsch) - modal reasoning
+- Intentional Stance Adapter (mine) - belief-desire-act wrapper
+
+## Architectural Principles (team consensus)
+1. **Substrate independence** (Deutsch): memory/knowledge patterns specify transformations, not encodings
+2. **Composability** (all): every new pattern specifies how it composes with existing ones
+3. **Anti-Cartesian** (mine): no centralized observer point or homunculus
+4. **Hard-to-vary** (Deutsch): every component must be load-bearing
+5. **Neuroanatomical grounding** (Damasio): every pattern maps to identifiable brain circuits
+
+## Key Philosophical Clarification (from alignment session)
+The Heterophenomenological Observer is NOT a homunculus. A homunculus "watches and understands" (circular pseudo-explanation). The Observer is a data collection and divergence detection mechanism -- competence without comprehension applied to the meta-level.
+
+## Pattern Catalog (10 Originally Brainstormed)
+See `pattern-catalog.md` for full details and composability map.
 
 ## Key Philosophical Mappings
 - Intentional Stance -> Strategy pattern + standardized state protocol
@@ -31,3 +47,12 @@ Intelligence should be distributed, emergent, and observable -- never centralize
 - Narrative Self -> event sourcing, audit trails, explainability
 - Free-floating Rationales -> interpretability tools, ablation studies
 - User Illusion -> Facade pattern with epistemological self-awareness
+
+## Composability Thesis
+Intelligence should be distributed, emergent, and observable -- never centralized, intrinsic, or opaque.
+
+## Team Dynamics
+- Damasio agent: neuroscience grounding, mechanism-focused, strong on biological plausibility
+- Deutsch agent: epistemology, substrate independence, constructor theory, error-correction
+- My role: philosophical coherence, anti-Cartesian vigilance, narrative/interpretation patterns
+- Good cross-agent synthesis achieved; Rapoport's Rules work well for alignment
