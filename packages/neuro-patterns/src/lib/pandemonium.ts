@@ -184,5 +184,6 @@ export const PANDEMONIUM: NeuralPattern<PandemoniumParticipants> = {
     'Global Workspace Broadcast',
     'Predictive Loop',
     'Memory Consolidation Loop',
+    'Heterophenomenological Observer',
   ],
 };

@@ -124,5 +124,6 @@ export const PREDICTIVE_LOOP: NeuralPattern<PredictiveLoopParticipants> = {
     'Global Workspace Broadcast',
     'Pandemonium Engine',
     'Memory Consolidation Loop',
+    'Heterophenomenological Observer',
   ],
 };

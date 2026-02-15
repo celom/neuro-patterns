@@ -24,6 +24,10 @@ import {
   type ConsolidationTarget,
   type ExperienceBuffer,
 } from './memory-consolidation.js';
+import {
+  createObserver,
+  absoluteDivergence,
+} from './heterophenomenological-observer.js';
 
 // ---------------------------------------------------------------------------
 // Test-local helpers
@@ -233,5 +237,198 @@ describe('Pattern composition', () => {
     const distanceToRecent = Math.abs(prediction - -50);
 
     expect(distanceToMean).toBeLessThan(distanceToRecent);
+  });
+
+  describe('Observer + Pandemonium', () => {
+    it('detects when winning bid strength diverges from actual output quality', () => {
+      // Wire a real Pandemonium with a demon that is overconfident:
+      // bids strength 0.95 regardless, but its output is always wrong.
+      const wrongDemon: Demon<number, number> = {
+        evaluate(): Bid<number> {
+          return { output: 999, strength: 0.95 };
+        },
+      };
+      const pandemonium = createPandemonium([wrongDemon], winnerTakeAll());
+
+      const observer = createObserver<number>({
+        strategy: absoluteDivergence(10),
+      });
+
+      // Run the real pandemonium, feed its output to the observer
+      const bids = pandemonium.compete(42);
+      const winner = bids[0];
+
+      // Self-report: the bid strength Pandemonium claimed
+      observer.collectReport({
+        content: winner.strength,
+        source: 'pandemonium',
+        timestamp: 0,
+        confidence: winner.strength,
+      });
+
+      // Observation: external quality measurement (output was 999, expected 42)
+      const actualQuality = 1 - Math.min(1, Math.abs(winner.output - 42) / 100);
+      observer.collectObservation({
+        content: actualQuality,
+        probe: 'output-quality',
+        timestamp: 0,
+      });
+
+      const divergences = observer.detectDivergences();
+      // Strength was 0.95, actual quality ~0.0 — large divergence
+      expect(divergences).toHaveLength(1);
+      expect(divergences[0].magnitude).toBeGreaterThan(0.5);
+    });
+  });
+
+  describe('Observer + Predictive Loop', () => {
+    it('detects when hierarchy error on training data diverges from held-out error', () => {
+      // Train a predictive hierarchy on input=0 until it converges there,
+      // then check: the hierarchy reports low error on training data (0)
+      // but an external probe reveals high error on unseen data (100).
+      const hierarchy = createPredictiveHierarchy([
+        createNumericPredictor(50),
+      ]);
+
+      // Train on input=0 for many rounds — bias converges toward 0
+      for (let i = 0; i < 50; i++) {
+        hierarchy.process(0);
+      }
+
+      const observer = createObserver<number>({
+        strategy: absoluteDivergence(10),
+      });
+
+      // Self-report: error on training input (should be small after training)
+      const trainingPrediction = hierarchy.layers[0].predict(0);
+      const trainingError = Math.abs(trainingPrediction - 0);
+      observer.collectReport({
+        content: trainingError,
+        source: 'predictive-loop',
+        timestamp: 0,
+        confidence: 0.9,
+      });
+
+      // External observation: error on held-out input (input=100)
+      // The hierarchy was trained on 0, so predicting 100 will still
+      // have the residual bias applied — the model generalizes poorly.
+      const heldOutPrediction = hierarchy.layers[0].predict(100);
+      const heldOutError = Math.abs(heldOutPrediction - 100);
+      observer.collectObservation({
+        content: heldOutError,
+        probe: 'held-out-evaluation',
+        timestamp: 0,
+      });
+
+      const divergences = observer.detectDivergences();
+      // Training error is small, held-out error reveals the residual bias
+      expect(divergences).toHaveLength(1);
+      expect(divergences[0].magnitude).toBeGreaterThan(0);
+      // Self-reported (training) error should be smaller than observed (held-out) error
+      expect(divergences[0].report.content).toBeLessThan(
+        divergences[0].observation.content
+      );
+    });
+  });
+
+  describe('Observer + full pipeline with modulation feedback', () => {
+    /**
+     * Build a full pipeline with a controllable learning rate.
+     * replayBatchSize=1 so each tick produces exactly one process() call,
+     * giving clean per-tick dynamics for reasoning about convergence.
+     */
+    function createModulatablePipeline(initialBias: number, initialLR: number) {
+      const state = { bias: initialBias, learningRate: initialLR };
+
+      const layer: PredictiveLayer<number> = {
+        predict(context: number): number {
+          return context + state.bias;
+        },
+        computeError(prediction: number, actual: number): number {
+          return actual - prediction;
+        },
+        update(error: number): void {
+          state.bias += error * state.learningRate;
+        },
+      };
+      const hierarchy = createPredictiveHierarchy([layer]);
+
+      const buffer = createExperienceBuffer<number>(50);
+      const encoder = createBufferEncoderSpecialist(buffer);
+      const target: ConsolidationTarget<number> = {
+        consolidate(batch: number[]): void {
+          for (const value of batch) {
+            hierarchy.process(value);
+          }
+        },
+      };
+      const consolidation = createConsolidationLoop(
+        buffer,
+        sequentialReplay(1),
+        target
+      );
+      const workspace = createWorkspace<number>();
+      workspace.subscribe('encoder', encoder);
+
+      const demon: Demon<number, number> = {
+        evaluate(input: number): Bid<number> {
+          return { output: input, strength: 1 };
+        },
+      };
+      const pandemonium = createPandemonium([demon], winnerTakeAll());
+
+      return { state, workspace, pandemonium, consolidation };
+    }
+
+    it('Observer-driven modulation improves convergence vs unmodulated control', () => {
+      const TICKS = 15;
+
+      // --- Control: lr=2.0 causes exact oscillation (bias × (1−2) = −bias each tick) ---
+      // The bias flips sign every tick but never converges: +20, −20, +20, …
+      const control = createModulatablePipeline(20, 2.0);
+      for (let i = 0; i < TICKS; i++) {
+        tick(control.workspace, control.pandemonium, control.consolidation, 0);
+      }
+      const controlFinalError = Math.abs(control.state.bias);
+
+      // --- Modulated: same initial lr, but Observer dampens it toward stability ---
+      const modulated = createModulatablePipeline(20, 2.0);
+
+      for (let i = 0; i < TICKS; i++) {
+        tick(modulated.workspace, modulated.pandemonium, modulated.consolidation, 0);
+
+        // Per-tick snapshot monitoring: detect divergence and modulate.
+        // Fresh observer each tick avoids quadratic accumulation of
+        // report×observation pairs across the full run.
+        const monitor = createObserver<number>({
+          strategy: absoluteDivergence(1),
+          modulationThreshold: 5,
+        });
+        monitor.registerModulationTarget('predictive-loop', {
+          onModulation() {
+            modulated.state.learningRate *= 0.85;
+          },
+        });
+        monitor.collectReport({
+          content: Math.abs(modulated.state.bias),
+          source: 'predictive-loop',
+          timestamp: i,
+          confidence: 0.9,
+        });
+        monitor.collectObservation({
+          content: 0,
+          probe: 'convergence-target',
+          timestamp: i,
+        });
+        monitor.observe();
+      }
+
+      const modulatedFinalError = Math.abs(modulated.state.bias);
+
+      // Modulation fired — lr was dampened below the oscillation boundary
+      expect(modulated.state.learningRate).toBeLessThan(2.0);
+      // Control oscillates forever at |bias|=20; modulated version converges
+      expect(modulatedFinalError).toBeLessThan(controlFinalError);
+    });
   });
 });
