@@ -74,3 +74,40 @@
 - Counterfactuals deferred but embedded in Observer spec via counterfactual-structure condition
 - Two-pattern split for memory (mechanism now, narrative later) preferred over forced unification
 - Repertoire/Hebbian mirrors Pandemonium/winnerTakeAll (pattern contains strategy)
+
+## Session 3: Pattern #5 Design Critique
+
+### Substrate Independence Recommendations
+- Experiences should be typed as TransformationRecords (context, input, output, discrepancy), NOT opaque data
+- ConsolidationTarget should express "transformation capacity change", NOT data accumulation
+- canPerform() method is the substrate-independence test: knowledge consolidated when target can do what buffer enabled
+- See [pattern5-critique.md](pattern5-critique.md) for full interface proposals
+
+### Key Structural Addition: ConsolidationCritic
+- Without a critic, consolidation is mere accumulation (LEARNING-AS-OPTIMIZATION anti-pattern)
+- Critic evaluates replayed records against target's current knowledge; identifies conflicts
+- This makes consolidation genuinely Popperian: replay = conjecture, critic = criticism, target revision = knowledge growth
+- The critic is LOAD-BEARING: remove it and the pattern degenerates to a database WAL
+
+### ReplayStrategy Reframing
+- Replay strategies are conjecture-generation policies, not sampling algorithms
+- Uniform = naive epistemology; Prioritized-by-discrepancy = Popperian; Sequence = causal conjecture
+
+### Scoped Impossibility Result
+- Fast/slow split is necessary FOR DISTRIBUTED REPRESENTATIONAL SYSTEMS (provable via catastrophic interference)
+- NOT a universal impossibility for all architectures -- must document this scoping
+- The plasticity-stability dilemma (Grossberg 1980) is the formal constraint
+
+### Software Mappings (refined)
+- Event sourcing = degenerate case (no critic); DQN + target networks = closer; knowledge distillation = closest
+- Git (working tree / staging / history) is surprisingly faithful: rebase = critic in action
+- Buffer bounded capacity is load-bearing: creates selection pressure that drives consolidation
+
+### Composition with Existing Patterns (precise)
+- GW broadcast winners -> TransformationRecord.context
+- Predictive Loop error signals -> TransformationRecord.discrepancy
+- Pandemonium competition -> basis for PrioritizedReplayStrategy
+
+### Forward Connection
+- Memory consolidation builds counterfactual model of the world (repository of "what transformations are possible")
+- This is the direct substrate for Repertoire-of-Counterfactuals (Pattern TBD)

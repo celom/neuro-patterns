@@ -10,8 +10,9 @@ Three-agent alignment session (Damasio, Dennett, Deutsch) ratified unanimously.
 | 2 | Predictive Loop | Vertical error-correction: top-down predictions, bottom-up errors | Implemented |
 | 3 | Pandemonium Engine | Horizontal competition: demons bid, inhibition resolves | Implemented |
 | 4 | Global Workspace Broadcast | Information integration: salience competition, broadcast to all | Implemented |
+| 5 | Memory Consolidation Loop | Temporal persistence: fast buffer, selective replay, slow consolidation | Implemented |
 
-Together these cover the **selection triad**: generate, compete, broadcast.
+Together these cover the **selection triad** (generate, compete, broadcast) plus the **temporal dimension** (consolidate).
 
 ## Next Patterns (Ratified Roadmap)
 
