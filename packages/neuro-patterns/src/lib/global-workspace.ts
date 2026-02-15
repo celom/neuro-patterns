@@ -121,13 +121,14 @@ export const GLOBAL_WORKSPACE: NeuralPattern<GlobalWorkspaceParticipants> = {
       'The workspace is a serial bottleneck — only one broadcast wins per ignition cycle.',
       'Specialists with consistently low salience may be starved of workspace access.',
       'Broadcast semantics must be general enough for all specialists to interpret.',
+      'The broadcast mechanism models information access and routing — making content globally available for processing — but does not address phenomenal experience. Systems implementing this pattern achieve flexible information sharing, not consciousness.',
     ],
   },
   knownUses: [
     {
       model: 'Global Workspace Theory (Baars 1988)',
       description:
-        'Cognitive architecture where conscious awareness corresponds to information broadcast from a global workspace to widespread unconscious specialist processors.',
+        'Cognitive architecture modeling information integration, where the most salient signal is broadcast to widespread specialist processors. Baars proposed that this integration mechanism correlates with conscious awareness, though the broadcast itself explains information routing rather than the subjective character of awareness.',
     },
     {
       model: 'Transformer Cross-Attention',
@@ -135,5 +136,9 @@ export const GLOBAL_WORKSPACE: NeuralPattern<GlobalWorkspaceParticipants> = {
         'Queries from one modality attend over keys/values from another, analogous to specialists sharing information through a common representational space.',
     },
   ],
-  relatedPatterns: ['Pandemonium Engine', 'Predictive Loop'],
+  relatedPatterns: [
+    'Pandemonium Engine',
+    'Predictive Loop',
+    'Heterophenomenological Observer',
+  ],
 };
