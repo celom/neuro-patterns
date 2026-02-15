@@ -180,5 +180,9 @@ export const PANDEMONIUM: NeuralPattern<PandemoniumParticipants> = {
         'A gating network selects among expert sub-networks, each specializing in a region of input space.',
     },
   ],
-  relatedPatterns: ['Global Workspace Broadcast', 'Predictive Loop'],
+  relatedPatterns: [
+    'Global Workspace Broadcast',
+    'Predictive Loop',
+    'Memory Consolidation Loop',
+  ],
 };

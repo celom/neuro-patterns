@@ -139,6 +139,7 @@ export const GLOBAL_WORKSPACE: NeuralPattern<GlobalWorkspaceParticipants> = {
   relatedPatterns: [
     'Pandemonium Engine',
     'Predictive Loop',
+    'Memory Consolidation Loop',
     'Heterophenomenological Observer',
   ],
 };

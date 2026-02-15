@@ -120,5 +120,9 @@ export const PREDICTIVE_LOOP: NeuralPattern<PredictiveLoopParticipants> = {
         'Generative model trained with wake-sleep that uses top-down generation and bottom-up recognition.',
     },
   ],
-  relatedPatterns: ['Global Workspace Broadcast', 'Pandemonium Engine'],
+  relatedPatterns: [
+    'Global Workspace Broadcast',
+    'Pandemonium Engine',
+    'Memory Consolidation Loop',
+  ],
 };
