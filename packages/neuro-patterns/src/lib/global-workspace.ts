@@ -1,0 +1,139 @@
+import type { NeuralPattern } from './neural-pattern.js';
+
+/** A message competing for workspace access. */
+export interface Broadcast<T> {
+  /** The payload disseminated to subscribers when this broadcast wins. */
+  content: T;
+  /** Identifier of the specialist that produced this broadcast. */
+  source: string;
+  /** Priority score — higher salience wins the competition. */
+  salience: number;
+}
+
+/**
+ * A domain-specific processor that proposes broadcasts and reacts to
+ * broadcasts from other specialists.
+ */
+export interface Specialist<T> {
+  /** Evaluate input and optionally produce a broadcast to compete for workspace access. */
+  propose(input: T): Broadcast<T> | null;
+  /** Handle a winning broadcast from another specialist. */
+  receive(broadcast: Broadcast<T>): void;
+}
+
+/**
+ * A shared bottleneck where broadcasts compete for access. On each
+ * ignition cycle the highest-salience broadcast wins and is disseminated
+ * to every subscribed specialist except the source.
+ */
+export interface Workspace<T> {
+  /** Queue a broadcast for the next ignition cycle. */
+  submit(broadcast: Broadcast<T>): void;
+  /** Register a specialist to receive winning broadcasts. */
+  subscribe(name: string, specialist: Specialist<T>): void;
+  /**
+   * Run one competition cycle: select the highest-salience pending
+   * broadcast, deliver it to all subscribers (except the source),
+   * and clear the queue. Returns the winner, or `null` if nothing
+   * was pending.
+   */
+  ignite(): Broadcast<T> | null;
+}
+
+/** Create an empty {@link Workspace} with no subscribers or pending broadcasts. */
+export function createWorkspace<T>(): Workspace<T> {
+  const subscribers = new Map<string, Specialist<T>>();
+  let pending: Broadcast<T>[] = [];
+
+  return {
+    submit(broadcast: Broadcast<T>): void {
+      pending.push(broadcast);
+    },
+
+    subscribe(name: string, specialist: Specialist<T>): void {
+      subscribers.set(name, specialist);
+    },
+
+    ignite(): Broadcast<T> | null {
+      if (pending.length === 0) return null;
+
+      let winner = pending[0];
+      for (let i = 1; i < pending.length; i++) {
+        if (pending[i].salience > winner.salience) {
+          winner = pending[i];
+        }
+      }
+
+      for (const [name, specialist] of subscribers) {
+        if (name !== winner.source) {
+          specialist.receive(winner);
+        }
+      }
+
+      pending = [];
+      return winner;
+    },
+  };
+}
+
+type GlobalWorkspaceParticipants = 'specialist' | 'broadcast' | 'workspace';
+
+/** Pattern descriptor for the Global Workspace Broadcast architecture. */
+export const GLOBAL_WORKSPACE: NeuralPattern<GlobalWorkspaceParticipants> = {
+  name: 'Global Workspace Broadcast',
+  intent:
+    'Coordinate multiple specialist processors by having them compete for access to a shared workspace; the winning broadcast is disseminated to all other specialists.',
+  motivation:
+    'Cognition involves many parallel, specialized modules that need to share information selectively. Rather than connecting every module to every other, a global workspace provides a bottleneck where the most salient information wins broadcast access, enabling flexible integration without combinatorial wiring.',
+  participants: {
+    specialist: {
+      name: 'Specialist',
+      role: 'A domain-specific processor that can both propose broadcasts (bid for workspace access) and receive broadcasts from others.',
+    },
+    broadcast: {
+      name: 'Broadcast',
+      role: 'Carries content from a source specialist along with a salience score that determines priority in the competition for workspace access.',
+    },
+    workspace: {
+      name: 'Workspace',
+      role: 'Manages the competition among submitted broadcasts and disseminates the winner to all subscribed specialists (excluding the source).',
+    },
+  },
+  collaborations: [
+    {
+      between: ['specialist', 'workspace'],
+      description:
+        'Specialists submit broadcasts to the workspace and receive winning broadcasts from it.',
+    },
+    {
+      between: ['workspace', 'broadcast'],
+      description:
+        'The workspace selects the highest-salience broadcast and distributes it to subscribers.',
+    },
+  ],
+  consequences: {
+    benefits: [
+      'Decouples specialists — they communicate only through the workspace, not directly.',
+      'Salience-based competition provides a natural attention mechanism.',
+      'Adding new specialists requires no changes to existing ones.',
+    ],
+    liabilities: [
+      'The workspace is a serial bottleneck — only one broadcast wins per ignition cycle.',
+      'Specialists with consistently low salience may be starved of workspace access.',
+      'Broadcast semantics must be general enough for all specialists to interpret.',
+    ],
+  },
+  knownUses: [
+    {
+      model: 'Global Workspace Theory (Baars 1988)',
+      description:
+        'Cognitive architecture where conscious awareness corresponds to information broadcast from a global workspace to widespread unconscious specialist processors.',
+    },
+    {
+      model: 'Transformer Cross-Attention',
+      description:
+        'Queries from one modality attend over keys/values from another, analogous to specialists sharing information through a common representational space.',
+    },
+  ],
+  relatedPatterns: ['Pandemonium Engine', 'Predictive Loop'],
+};
