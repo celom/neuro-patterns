@@ -3,6 +3,13 @@ import type {
   TriagedNotification,
 } from '../domain/types';
 import type { StageStates } from './create-pipeline';
+import type { ModelImpactState } from '../domain/model-impact-types';
+import {
+  INITIAL_MODEL_IMPACT,
+  extractSnapshot,
+  computeDrifts,
+  computeComposite,
+} from './model-impact';
 
 export interface PipelineState {
   running: boolean;
@@ -23,6 +30,7 @@ export interface PipelineState {
   userFeedback: { engagedCount: number; dismissedCount: number };
   lastEventTimestamp: number | null;
   sensitivity: number;
+  modelImpact: ModelImpactState;
 }
 
 export type PipelineAction =
@@ -56,6 +64,7 @@ export const INITIAL_STATE: PipelineState = {
   userFeedback: { engagedCount: 0, dismissedCount: 0 },
   lastEventTimestamp: null,
   sensitivity: 50,
+  modelImpact: INITIAL_MODEL_IMPACT,
 };
 
 function updateStats(
@@ -121,11 +130,22 @@ export function pipelineReducer(
       };
     }
 
-    case 'STAGE_UPDATED':
+    case 'STAGE_UPDATED': {
+      const tick = state.modelImpact.history.length;
+      const snapshot = extractSnapshot(action.stageStates, tick);
+      const history = [...state.modelImpact.history, snapshot].slice(-100);
+      const drifts = computeDrifts(snapshot, state.stats.totalProcessed);
+      const compositeScore = computeComposite(
+        drifts,
+        state.userFeedback,
+        state.stats.totalProcessed
+      );
       return {
         ...state,
         stageStates: action.stageStates,
+        modelImpact: { history, compositeScore, drifts },
       };
+    }
 
     case 'CONSOLIDATION_CYCLE':
       return {

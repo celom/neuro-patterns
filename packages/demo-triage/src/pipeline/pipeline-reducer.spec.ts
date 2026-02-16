@@ -1,5 +1,6 @@
 import { pipelineReducer, INITIAL_STATE } from './pipeline-reducer';
 import type { NotificationEvent, TriagedNotification } from '../domain/types';
+import type { StageStates } from './create-pipeline';
 
 function makeEvent(id = 'evt-1'): NotificationEvent {
   return {
@@ -127,5 +128,90 @@ describe('pipelineReducer', () => {
       });
     }
     expect(state.events).toHaveLength(50);
+  });
+
+  describe('modelImpact', () => {
+    function makeStageStates(
+      overrides: Partial<{
+        bias: number;
+        learningRate: number;
+        modulationCount: number;
+        avgMagnitude: number;
+      }> = {}
+    ): StageStates {
+      return {
+        repertoire: {
+          members: [
+            { id: 'a', output: 50, weight: 1 },
+            { id: 'b', output: 50, weight: 1 },
+            { id: 'c', output: 50, weight: 1 },
+          ],
+          aggregateScore: 50,
+          disagreement: 0,
+        },
+        pandemonium: { bids: [], winnerOutput: null },
+        workspace: { lastBroadcast: null, subscriberCount: 2 },
+        memory: {
+          bufferSize: 0,
+          bufferCapacity: 50,
+          recentTraces: [],
+          lastReplaySize: 0,
+        },
+        predictor: {
+          prediction: 0,
+          actual: 0,
+          error: 0,
+          bias: overrides.bias ?? 0,
+          learningRate: overrides.learningRate ?? 0.05,
+        },
+        observer: {
+          divergenceCount: 0,
+          avgMagnitude: overrides.avgMagnitude ?? 0,
+          lastModulation: null,
+          modulationCount: overrides.modulationCount ?? 0,
+          reportsCount: 0,
+          observationsCount: 0,
+        },
+      };
+    }
+
+    it('STAGE_UPDATED populates modelImpact.history', () => {
+      const state = pipelineReducer(INITIAL_STATE, {
+        type: 'STAGE_UPDATED',
+        stageStates: makeStageStates(),
+      });
+      expect(state.modelImpact.history).toHaveLength(1);
+      expect(state.modelImpact.history[0].tick).toBe(0);
+    });
+
+    it('STAGE_UPDATED computes drifts from stage states', () => {
+      const state = pipelineReducer(INITIAL_STATE, {
+        type: 'STAGE_UPDATED',
+        stageStates: makeStageStates({ bias: 10, learningRate: 0.025 }),
+      });
+      expect(state.modelImpact.drifts.bias).toBeCloseTo(0.5);
+      expect(state.modelImpact.drifts.learningRate).toBeCloseTo(0.5);
+    });
+
+    it('history does not exceed 100 entries', () => {
+      let state = INITIAL_STATE;
+      for (let i = 0; i < 110; i++) {
+        state = pipelineReducer(state, {
+          type: 'STAGE_UPDATED',
+          stageStates: makeStageStates({ bias: i * 0.1 }),
+        });
+      }
+      expect(state.modelImpact.history).toHaveLength(100);
+    });
+
+    it('RESET clears modelImpact', () => {
+      let state = pipelineReducer(INITIAL_STATE, {
+        type: 'STAGE_UPDATED',
+        stageStates: makeStageStates({ bias: 5 }),
+      });
+      state = pipelineReducer(state, { type: 'RESET' });
+      expect(state.modelImpact.history).toEqual([]);
+      expect(state.modelImpact.compositeScore).toBe(0);
+    });
   });
 });
