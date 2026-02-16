@@ -28,6 +28,13 @@ import {
   createObserver,
   absoluteDivergence,
 } from './heterophenomenological-observer.js';
+import {
+  createRepertoire,
+  weightedAverageCrossCheck,
+  memberAsDemon,
+  type RepertoireMember,
+  type Contribution,
+} from './adaptive-repertoire.js';
 
 // ---------------------------------------------------------------------------
 // Test-local helpers
@@ -429,6 +436,108 @@ describe('Pattern composition', () => {
       expect(modulated.state.learningRate).toBeLessThan(2.0);
       // Control oscillates forever at |bias|=20; modulated version converges
       expect(modulatedFinalError).toBeLessThan(controlFinalError);
+    });
+  });
+
+  describe('Repertoire → Pandemonium → Global Workspace (nursery pipeline)', () => {
+    it('repertoire-trained members compete as demons and broadcast winners', () => {
+      // Build a repertoire of numeric estimators with different biases.
+      // Hebbian diversity learns which members are closest to the input,
+      // giving them higher weights — which become bid strengths when
+      // they graduate into a Pandemonium.
+      const members: RepertoireMember<number, number>[] = [
+        { id: 'accurate', contribute: () => ({ output: 42, weight: 0.9, memberId: 'accurate' }) },
+        { id: 'noisy', contribute: () => ({ output: 70, weight: 0.3, memberId: 'noisy' }) },
+        { id: 'broken', contribute: () => ({ output: 999, weight: 0.05, memberId: 'broken' }) },
+      ];
+
+      // Graduate members into demons
+      const demons = members.map(memberAsDemon);
+
+      // Compete — the accurate member has the highest weight → highest strength
+      const pandemonium = createPandemonium(demons, winnerTakeAll());
+      const bids = pandemonium.compete(40);
+      expect(bids).toHaveLength(1);
+      expect(bids[0].output).toBe(42);
+
+      // Broadcast the winner through GW
+      const workspace = createWorkspace<number>();
+      const received: number[] = [];
+      workspace.subscribe('listener', {
+        propose: () => null,
+        receive: (b) => { received.push(b.content); },
+      });
+
+      workspace.submit({
+        content: bids[0].output,
+        source: 'nursery-pandemonium',
+        salience: bids[0].strength,
+      });
+      workspace.ignite();
+
+      expect(received).toEqual([42]);
+    });
+  });
+
+  describe('Observer + Repertoire', () => {
+    it('detects diversity collapse via disagreement drop', () => {
+      // A healthy repertoire has diverse outputs → high disagreement.
+      // A collapsed one has identical outputs → zero disagreement.
+      // The Observer detects when self-reported disagreement diverges
+      // from expected healthy disagreement.
+
+      // Healthy repertoire: diverse members
+      const healthyRepertoire = createRepertoire({
+        members: [
+          { id: 'a', contribute: (): Contribution<number> => ({ output: 10, weight: 1, memberId: 'a' }) },
+          { id: 'b', contribute: (): Contribution<number> => ({ output: 50, weight: 1, memberId: 'b' }) },
+          { id: 'c', contribute: (): Contribution<number> => ({ output: 90, weight: 1, memberId: 'c' }) },
+        ],
+        aggregator: weightedAverageCrossCheck(),
+      });
+
+      // Collapsed repertoire: all members agree (diversity lost)
+      const collapsedRepertoire = createRepertoire({
+        members: [
+          { id: 'a', contribute: (): Contribution<number> => ({ output: 50, weight: 1, memberId: 'a' }) },
+          { id: 'b', contribute: (): Contribution<number> => ({ output: 50, weight: 1, memberId: 'b' }) },
+          { id: 'c', contribute: (): Contribution<number> => ({ output: 50, weight: 1, memberId: 'c' }) },
+        ],
+        aggregator: weightedAverageCrossCheck(),
+      });
+
+      const healthyResult = healthyRepertoire.crossCheck(0);
+      const collapsedResult = collapsedRepertoire.crossCheck(0);
+
+      // Observer compares self-reported disagreement against expected baseline
+      const observer = createObserver<number>({
+        strategy: absoluteDivergence(10),
+      });
+
+      // Self-report: the repertoire's disagreement metric
+      observer.collectReport({
+        content: collapsedResult.disagreement,
+        source: 'repertoire',
+        timestamp: 0,
+        confidence: 0.9,
+      });
+
+      // Observation: expected healthy disagreement as baseline
+      observer.collectObservation({
+        content: healthyResult.disagreement,
+        probe: 'diversity-baseline',
+        timestamp: 0,
+      });
+
+      const divergences = observer.detectDivergences();
+
+      // Collapsed disagreement (0) vs healthy disagreement (>0) → detected
+      expect(divergences).toHaveLength(1);
+      expect(divergences[0].magnitude).toBeGreaterThan(0);
+      // The collapsed repertoire reports much lower disagreement than expected
+      expect(divergences[0].report.content).toBeLessThan(
+        divergences[0].observation.content
+      );
     });
   });
 });
