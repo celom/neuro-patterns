@@ -1,18 +1,19 @@
 import { render } from '@testing-library/react';
-
 import App from './app';
 
 describe('App', () => {
-  it('should render successfully', () => {
+  it('should render without crashing', () => {
     const { baseElement } = render(<App />);
     expect(baseElement).toBeTruthy();
   });
 
-  it('should have a greeting as the title', () => {
-    const { getAllByText } = render(<App />);
-    expect(
-      getAllByText(new RegExp('Welcome @neuro-patterns/demo-triage', 'gi'))
-        .length > 0,
-    ).toBeTruthy();
+  it('should show the pipeline header', () => {
+    const { getByText } = render(<App />);
+    expect(getByText('Neuro Triage Pipeline')).toBeTruthy();
+  });
+
+  it('should show play button initially', () => {
+    const { getByText } = render(<App />);
+    expect(getByText('Play')).toBeTruthy();
   });
 });
