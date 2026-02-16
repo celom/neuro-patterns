@@ -2,7 +2,7 @@
 
 Three-agent alignment session (Damasio, Dennett, Deutsch) ratified unanimously.
 
-## Current State (Patterns 1-3)
+## Current State (Patterns 1-5 + Composition PoC)
 
 | # | Pattern | Role | Status |
 |---|---------|------|--------|
@@ -11,22 +11,28 @@ Three-agent alignment session (Damasio, Dennett, Deutsch) ratified unanimously.
 | 3 | Pandemonium Engine | Horizontal competition: demons bid, inhibition resolves | Implemented |
 | 4 | Global Workspace Broadcast | Information integration: salience competition, broadcast to all | Implemented |
 | 5 | Memory Consolidation Loop | Temporal persistence: fast buffer, selective replay, slow consolidation | Implemented |
+| 6 | Heterophenomenological Observer | Meta-level monitoring: self-reports vs observations, divergence detection, modulation feedback | Implemented |
+| — | Composition PoC | Integration tests proving all 4 runtime patterns compose | Validated |
 
-Together these cover the **selection triad** (generate, compete, broadcast) plus the **temporal dimension** (consolidate).
+Together these cover the **selection triad** (generate, compete, broadcast), the **temporal dimension** (consolidate), and **metacognitive monitoring** (observe).
+
+### Composition PoC (validated 2026-02-15)
+
+Proved all three composition seams documented in Pattern #5:
+1. **Pandemonium → GW → Buffer**: competitive selection flows through broadcast into memory encoding
+2. **Buffer → Consolidation → Predictive Loop**: replayed traces train the predictive hierarchy (error decreases)
+3. **Full 4-pattern pipeline**: competition → broadcast → consolidation → learning produces emergent convergence
+4. **Temporal decoupling**: signals from different time phases are mixed during consolidation; predictor reflects both clusters rather than just the most recent
+
+File: `packages/neuro-patterns/src/lib/composition.spec.ts` (4 tests, 46 total across 5 spec files)
 
 ## Next Patterns (Ratified Roadmap)
 
-### Pattern #5: Memory Consolidation Loop
+### ~~Pattern #5: Memory Consolidation Loop~~ — DONE
 
-- **Lead framing**: Damasio's Hippocampal Replay mechanism
-- **Core interfaces**: `ExperienceBuffer<T>` (fast encode, bounded capacity), `ReplayStrategy` (uniform/prioritized/sequence-based sampling), `ConsolidationTarget<T>` (slow learner transfer)
-- **Deutsch's constraint**: Both buffer and target implement substrate-independent interfaces — knowledge defined by transformability, not encoding
-- **Dennett's input**: ConsolidationTarget interface must be forward-compatible with a future Narrative Self that consumes its output
-- **Brain mapping**: CA3/CA1 encoding, sharp-wave ripple replay (150-250 Hz), CLS neocortical consolidation (McClelland, McNaughton & O'Reilly 1995)
-- **Software mapping**: DQN experience replay, write-ahead logs, event sourcing with snapshot materialization
-- **Composition**: GW winners feed into buffer (conscious → encoded), Predictive Loop serves as consolidation target, Pandemonium selects replay priorities
+Implemented and composition-validated. See Current State above.
 
-### Pattern #6: Heterophenomenological Observer
+### ~~Pattern #6: Heterophenomenological Observer~~ — DONE
 
 - **Lead framing**: Dennett's skeptical telemetry
 - **Damasio's condition**: Includes modulation feedback interface — observation results feed back to adjust system parameters (bridges toward Neuromodulatory Dial)
@@ -37,7 +43,7 @@ Together these cover the **selection triad** (generate, compete, broadcast) plus
 - **Anti-Cartesian note**: NOT a homunculus. A data collection and divergence detection mechanism — competence without comprehension at the meta-level
 - **Composition**: Monitors all patterns. Detects when Pandemonium bids diverge from competence, GW broadcasts diverge from usefulness, Predictive Loop errors diverge from signal
 
-### Pattern #7: Adaptive Repertoire
+### >>> Pattern #7: Adaptive Repertoire — NEXT <<<
 
 - **Framing**: Deutsch's Error-Correcting Repertoire (robustness through structured diversity — differently-wrong representations cross-check to cancel errors)
 - **Mechanism**: Damasio's Hebbian self-organization as primary `DiversityStrategy` (population discovers structure through co-activation)

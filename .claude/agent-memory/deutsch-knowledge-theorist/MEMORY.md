@@ -111,3 +111,33 @@
 ### Forward Connection
 - Memory consolidation builds counterfactual model of the world (repository of "what transformations are possible")
 - This is the direct substrate for Repertoire-of-Counterfactuals (Pattern TBD)
+
+## Session 4: Pattern #6 Design Critique
+
+### Central Contribution: Explicit Counterfactual Structure
+- Three counterfactual questions: self-vs-observed, observed-vs-self, normative
+- DivergenceDirection type is LOAD-BEARING: without it, divergences are undirected diffs
+- Divergence.expected field encodes the violated counterfactual prediction
+- Observation is theory-laden (itself counterfactual: "what would external observer conclude?")
+
+### Hard-to-Vary Results
+- SelfReport, Observation, Divergence, DivergenceDirection: all load-bearing
+- ModulationFeedback: NOT load-bearing for Observer; IS for composition (separate interface)
+- Observer must be STATELESS: history tracking is Memory Consolidation's job
+
+### Anti-Pattern Risk: CONSCIOUSNESS-AS-SELF-MONITORING
+- Same structure as CONSCIOUSNESS-AS-GLOBAL-WORKSPACE but at meta-level
+- Three safeguard statements required in liabilities
+- Motivation must say "error detection in self-models", NOT "consciousness" or "awareness"
+
+### Constructor-Theoretic Analysis
+- Constructor task: {SelfReport, Observation} --> {Divergence set}
+- Key possibility: detect self-model failures without homunculus
+- Key impossibilities: cannot guarantee accurate self-reports; cannot observe without theory
+- Divergence is genuinely new information (mutual inconsistency between channels)
+
+### Six Criteria: PASSES (5/6 full, 1 partial on knowledge-creation)
+- Knowledge-creation partial: creates data about discrepancies, not explanations
+- Needs composition with Predictive Loop for causal conjecture about divergences
+
+### See [pattern6-critique.md](pattern6-critique.md) for full interface proposals and composition spec
