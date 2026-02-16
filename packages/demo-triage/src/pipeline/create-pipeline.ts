@@ -118,7 +118,7 @@ function createKeywordScanner(): RepertoireMember<NotificationEvent, number> {
 
 /** Member 3: Recency bias — newer events get higher scores. */
 function createRecencyBias(
-  windowMs: number = 60_000
+  windowMs = 60_000
 ): RepertoireMember<NotificationEvent, number> {
   return {
     id: 'recency-bias',

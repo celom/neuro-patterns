@@ -43,23 +43,6 @@ export function PipelineProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(id);
   }, [state.running, state.speed, processTick]);
 
-  const handleEngage = useCallback((eventId: string) => {
-    pipelineRef.current?.feedbackEngage(eventId);
-    dispatch({ type: 'USER_ENGAGED', eventId });
-  }, []);
-
-  const handleDismiss = useCallback((eventId: string) => {
-    pipelineRef.current?.feedbackDismiss(eventId);
-    dispatch({ type: 'USER_DISMISSED', eventId });
-  }, []);
-
-  const handleReset = useCallback(() => {
-    pipelineRef.current = createTriagePipeline();
-    generatorRef.current = createEventGenerator();
-    tickCountRef.current = 0;
-    dispatch({ type: 'RESET' });
-  }, []);
-
   return (
     <PipelineContext.Provider
       value={{
