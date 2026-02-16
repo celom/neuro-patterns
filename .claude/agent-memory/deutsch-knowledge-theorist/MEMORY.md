@@ -141,3 +141,29 @@
 - Needs composition with Predictive Loop for causal conjecture about divergences
 
 ### See [pattern6-critique.md](pattern6-critique.md) for full interface proposals and composition spec
+
+## Session 5: Pattern #7 Adaptive Repertoire Design (MY LEAD PATTERN)
+
+### Core Principle
+Differently-wrong representations cross-check to cancel errors.
+Structured diversity (not random redundancy) is the load-bearing mechanism.
+
+### Interfaces Designed (see [pattern7-design.md](pattern7-design.md))
+- RepertoireMember<I,O>: respond + errorLikelihood (errorLikelihood distinguishes from Demon)
+- CrossCheckResult<O>: output + disagreement + contributors
+- CrossCheckAggregator<I,O>: aggregate() -- THE core error-cancellation mechanism
+- DiversityStrategy<I,O>: adjust() -> DiversityAdjustment (mandatory, not optional)
+- Repertoire<I,O>: crossCheck() -- dual to Pandemonium.compete()
+
+### Scoped Impossibility Result
+Local adaptation without diversity constraints -> collapse to redundancy (finite time)
+Biological evidence: synaptic scaling (Turrigiano & Nelson 2004)
+
+### Pandemonium Duality
+- Pandemonium: compete (selection, one/few survive)
+- Repertoire: crossCheck (cooperation, all contribute, errors cancel)
+- memberAsDemon adapter: strength = 1 - errorLikelihood
+
+### Composition: 5 seams specified (Pandemonium, GW, Predictive Loop, Memory, Observer)
+
+### Six Criteria: PASSES (5/6 full, 1 partial on knowledge-creation -- same as Observer)

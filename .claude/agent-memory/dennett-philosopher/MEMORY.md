@@ -5,19 +5,22 @@ Library cataloging design patterns for neural model architectures (GoF-style).
 Monorepo: Nx + bun + TypeScript + Vite + Vitest.
 Core package: `packages/neuro-patterns/`
 
-## Implemented Patterns (as of 2026-02-15)
+## Implemented Patterns (as of 2026-02-16)
 1. **Predictive Loop** (`predictive-loop.ts`) - hierarchy of predict/error/update layers
 2. **Pandemonium Engine** (`pandemonium.ts`) - competing demons, lateral inhibition (winnerTakeAll, topK, softmax)
 3. **Global Workspace Broadcast** (`global-workspace.ts`) - specialists compete for shared workspace; winner broadcast to all
-4. Global Workspace docs updated with Cartesian Theater warning in liabilities
+4. **Memory Consolidation Loop** (`memory-consolidation.ts`) - fast buffer + replay strategies + slow consolidation
+5. **Heterophenomenological Observer** (`heterophenomenological-observer.ts`) - skeptical telemetry, divergence detection, modulation feedback
+6. Global Workspace docs updated with Cartesian Theater warning in liabilities
+
+## Adaptive Repertoire Design (Pattern #7) -- IN PROGRESS
+See `adaptive-repertoire-design.md` for full analysis.
+Key decisions: rename CrossCheckAggregator -> AggregationStrategy; dual interfaces mirror Pandemonium;
+DiversityStrategy is load-bearing (no Pandemonium counterpart); two anti-patterns (Potemkin Ensemble, Committee Chair);
+nursery-to-arena composition via asDemon() bridge function.
 
 ## Ratified Consensus Roadmap
 See also: `.claude/agent-memory/consensus-strategy.md` (team-lead's full document)
-
-**Next three patterns to implement:**
-- **Pattern #5: Memory Consolidation Loop** - Damasio leads. Encode-buffer-replay-consolidate. Substrate-independent interfaces (Deutsch). My Narrative Self will consume its output later.
-- **Pattern #6: Heterophenomenological Observer** - I lead. Skeptical telemetry: collect self-reports + external observations, detect divergences. Includes modulation feedback (Damasio) and explicit counterfactual structure (Deutsch).
-- **Pattern #7: Adaptive Repertoire** - My bridge name. Deutsch's error-correcting principle (diversity cancels errors) + Damasio's Hebbian self-organization (co-activation strengthens connections). Dual to Pandemonium: where Pandemonium competes, Repertoire cooperates.
 
 **Future patterns (not yet scheduled):**
 - Narrative Self Aggregator (mine) - consumes Memory Consolidation Loop

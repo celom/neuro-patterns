@@ -12,9 +12,10 @@ Three-agent alignment session (Damasio, Dennett, Deutsch) ratified unanimously.
 | 4 | Global Workspace Broadcast | Information integration: salience competition, broadcast to all | Implemented |
 | 5 | Memory Consolidation Loop | Temporal persistence: fast buffer, selective replay, slow consolidation | Implemented |
 | 6 | Heterophenomenological Observer | Meta-level monitoring: self-reports vs observations, divergence detection, modulation feedback | Implemented |
+| 7 | Adaptive Repertoire | Cooperative population coding: differently-wrong members cross-check to cancel errors, Hebbian diversity, homeostatic regulation | Implemented |
 | — | Composition PoC | Integration tests proving all 4 runtime patterns compose | Validated |
 
-Together these cover the **selection triad** (generate, compete, broadcast), the **temporal dimension** (consolidate), and **metacognitive monitoring** (observe).
+Together these cover the **selection triad** (generate, compete, broadcast), the **temporal dimension** (consolidate), **metacognitive monitoring** (observe), and **cooperative error-correction** (cross-check).
 
 ### Composition PoC (validated 2026-02-15)
 
@@ -43,17 +44,18 @@ Implemented and composition-validated. See Current State above.
 - **Anti-Cartesian note**: NOT a homunculus. A data collection and divergence detection mechanism — competence without comprehension at the meta-level
 - **Composition**: Monitors all patterns. Detects when Pandemonium bids diverge from competence, GW broadcasts diverge from usefulness, Predictive Loop errors diverge from signal
 
-### >>> Pattern #7: Adaptive Repertoire — NEXT <<<
+### ~~Pattern #7: Adaptive Repertoire~~ — DONE
 
-- **Framing**: Deutsch's Error-Correcting Repertoire (robustness through structured diversity — differently-wrong representations cross-check to cancel errors)
-- **Mechanism**: Damasio's Hebbian self-organization as primary `DiversityStrategy` (population discovers structure through co-activation)
-- **Name**: "Adaptive Repertoire" (Dennett's bridge term)
+- **Lead framing**: Deutsch's Error-Correcting Repertoire (robustness through structured diversity — differently-wrong representations cross-check to cancel errors)
+- **Damasio's mechanism**: Hebbian self-organization (BCM rule) as primary `DiversityStrategy` + three homeostatic constraints (synaptic scaling, competitive normalization, inactive pruning)
+- **Dennett's bridge**: Named "Adaptive Repertoire"; anti-Cartesian review: aggregator must be a pure function (no Committee Chair); anti-patterns "Potemkin Ensemble" and "Committee Chair" documented in liabilities
 - **Architecture**: Dual to Pandemonium — competition (one/few survive) vs cooperation (all contribute, errors cancel)
-- **Core interfaces**: `RepertoireMember<T>`, `DiversityStrategy` (Hebbian, homeostatic, imposed), `CrossCheckAggregator`, `Repertoire<T>`
-- **Homeostatic constraints**: Synaptic scaling, competitive normalization, inactive-connection decay to prevent collapse
-- **Brain mapping**: Population coding (V1, Pouget et al.), CLS, cell assemblies (Buzsaki 2010)
-- **Software mapping**: Ensemble methods (random forests, boosting), Byzantine fault tolerance, error-correcting codes
-- **Composition**: Pandemonium = macro competition, Repertoire = micro cooperation. Repertoire is the "nursery" that produces and maintains Pandemonium demons
+- **Core interfaces**: `Contribution<O>`, `RepertoireMember<I,O>`, `CrossCheckResult<O>`, `CrossCheckAggregator<O>`, `DiversityStrategy<I,O>`, `HomeostaticRegulator<O>`, `Repertoire<I,O>`
+- **Factory functions**: `createRepertoire()`, `hebbianDiversity()`, `createHomeostaticRegulator()`, `weightedAverageCrossCheck()`, `majorityCrossCheck()`, `memberAsDemon()`
+- **Brain mapping**: Population coding V1 (Pouget et al. 2000), cell assemblies (Buzsaki 2010), motor population coding (Georgopoulos et al. 1986), BCM rule (Bienenstock, Cooper & Munro 1982), divisive normalization (Carandini & Heeger 2012)
+- **Software mapping**: Random forests (Breiman 2001), error-correcting codes (Shannon/Hamming), Byzantine fault tolerance (Lamport et al. 1982), Condorcet's jury theorem / wisdom of crowds (Surowiecki 2004)
+- **Composition**: `memberAsDemon()` bridge for nursery-to-arena pipeline; Repertoire feeds trained members into Pandemonium for macro-competition
+- **Tests**: 22 tests covering aggregation, Hebbian learning, homeostatic regulation, error cancellation, nursery composition, pattern descriptor
 
 ## Future Patterns (Ordered by Dependency)
 
