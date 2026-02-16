@@ -230,9 +230,13 @@ export interface TriagePipeline {
   feedbackEngage(eventId: string): void;
   feedbackDismiss(eventId: string): void;
   getStageStates(): StageStates;
+  setSensitivity(value: number): void;
 }
 
 export function createTriagePipeline(): TriagePipeline {
+  // --- Sensitivity control ---
+  let sensitivity = 50;
+
   // --- Modulatable member weights ---
   // Observer-driven modulation adjusts these to re-weight the repertoire
   // and pandemonium based on user feedback divergences.
@@ -585,12 +589,16 @@ export function createTriagePipeline(): TriagePipeline {
       metadata: { avgMagnitude: avgMag, confidence },
     });
 
-    // --- Map score to action ---
+    // --- Map score to action (sensitivity-adjusted thresholds) ---
     const clampedScore = Math.max(0, Math.min(100, priorityScore));
+    const offset = (sensitivity - 50) * 0.5;
+    const alertThreshold = Math.max(0, Math.min(100, 75 - offset));
+    const queueThreshold = Math.max(0, Math.min(100, 45 - offset));
+    const archiveThreshold = Math.max(0, Math.min(100, 20 - offset));
     let action: TriagedNotification['action'];
-    if (clampedScore >= 75) action = 'alert';
-    else if (clampedScore >= 45) action = 'queue';
-    else if (clampedScore >= 20) action = 'archive';
+    if (clampedScore >= alertThreshold) action = 'alert';
+    else if (clampedScore >= queueThreshold) action = 'queue';
+    else if (clampedScore >= archiveThreshold) action = 'archive';
     else action = 'dismiss';
 
     // Track for feedback
@@ -678,5 +686,9 @@ export function createTriagePipeline(): TriagePipeline {
     };
   }
 
-  return { process, consolidate, feedbackEngage, feedbackDismiss, getStageStates };
+  function setSensitivity(value: number): void {
+    sensitivity = Math.max(0, Math.min(100, value));
+  }
+
+  return { process, consolidate, feedbackEngage, feedbackDismiss, getStageStates, setSensitivity };
 }

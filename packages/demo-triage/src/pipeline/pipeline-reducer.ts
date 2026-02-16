@@ -22,6 +22,7 @@ export interface PipelineState {
   consolidationCount: number;
   userFeedback: { engagedCount: number; dismissedCount: number };
   lastEventTimestamp: number | null;
+  sensitivity: number;
 }
 
 export type PipelineAction =
@@ -33,6 +34,7 @@ export type PipelineAction =
   | { type: 'CONSOLIDATION_CYCLE' }
   | { type: 'TOGGLE_RUNNING' }
   | { type: 'SET_SPEED'; speed: 1 | 2 | 5 }
+  | { type: 'SET_SENSITIVITY'; sensitivity: number }
   | { type: 'RESET' };
 
 export const INITIAL_STATE: PipelineState = {
@@ -53,6 +55,7 @@ export const INITIAL_STATE: PipelineState = {
   consolidationCount: 0,
   userFeedback: { engagedCount: 0, dismissedCount: 0 },
   lastEventTimestamp: null,
+  sensitivity: 50,
 };
 
 function updateStats(
@@ -140,6 +143,12 @@ export function pipelineReducer(
       return {
         ...state,
         speed: action.speed,
+      };
+
+    case 'SET_SENSITIVITY':
+      return {
+        ...state,
+        sensitivity: Math.max(0, Math.min(100, action.sensitivity)),
       };
 
     case 'RESET':

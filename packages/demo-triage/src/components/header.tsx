@@ -1,7 +1,7 @@
 import { usePipeline } from '../pipeline/use-pipeline';
 
 export function Header() {
-  const { state, dispatch } = usePipeline();
+  const { state, dispatch, pipeline } = usePipeline();
 
   return (
     <header className="flex items-center justify-between px-4 sm:px-6 py-3 border-b border-border-default bg-bg-secondary flex-wrap gap-2">
@@ -41,6 +41,25 @@ export function Header() {
               {s}x
             </button>
           ))}
+        </div>
+
+        <div className="flex items-center gap-2 text-xs">
+          <span className="text-text-secondary">Sensitivity:</span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={state.sensitivity}
+            onChange={(e) => {
+              const value = Number(e.target.value);
+              pipeline?.setSensitivity(value);
+              dispatch({ type: 'SET_SENSITIVITY', sensitivity: value });
+            }}
+            className="w-20 accent-blue-500"
+          />
+          <span className="text-text-secondary w-6 text-right tabular-nums">
+            {state.sensitivity}
+          </span>
         </div>
 
         <button
