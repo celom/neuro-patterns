@@ -2,7 +2,7 @@
 
 Three-agent alignment session (Damasio, Dennett, Deutsch) ratified unanimously.
 
-## Current State (Patterns 1-9 + Composition PoC)
+## Current State (Patterns 1-11 + Composition PoC)
 
 | # | Pattern | Role | Status |
 |---|---------|------|--------|
@@ -15,9 +15,11 @@ Three-agent alignment session (Damasio, Dennett, Deutsch) ratified unanimously.
 | 7 | Adaptive Repertoire | Cooperative population coding: differently-wrong members cross-check to cancel errors, Hebbian diversity, homeostatic regulation | Implemented |
 | 8 | Neuromodulatory Dial | Four-channel gain modulation (DA/NE/ACh/5-HT): cross-cutting meta-control of all existing patterns | Implemented |
 | 9 | Narrative Self Aggregator | Event-sourced identity construction: episode segmentation, editorial strategies, Multiple Drafts model | Implemented |
-| — | Composition PoC | Integration tests proving cross-pattern composition | Validated |
+| 10 | Repertoire of Counterfactuals | Decoupled modal reasoning: generate hypothetical scenarios, simulate without update, rank by contrastive value | Implemented |
+| 11 | Intentional Stance Adapter | Attributed belief-desire-act interface: wrap any subsystem, project beliefs/desires from behavior, mechanical stance demotion | Implemented |
+| — | Composition PoC | Integration tests proving cross-pattern composition (21 seams) | Validated |
 
-Together these cover the **selection triad** (generate, compete, broadcast), the **temporal dimension** (consolidate), **metacognitive monitoring** (observe), **cooperative error-correction** (cross-check), **neuromodulatory meta-control** (modulate), and **narrative identity** (narrate).
+Together these cover the **selection triad** (generate, compete, broadcast), the **temporal dimension** (consolidate), **metacognitive monitoring** (observe), **cooperative error-correction** (cross-check), **neuromodulatory meta-control** (modulate), **narrative identity** (narrate), **modal reasoning** (counterfactual), and **intentional interpretation** (mentalize).
 
 ### Composition PoC (validated 2026-02-16)
 
@@ -35,8 +37,16 @@ Proved composition seams across all patterns:
 11. **Narrative Self → Observer**: coherence as self-report for confabulation detection
 12. **Narrative Self → Consolidation**: narrative reconstruction triggered by consolidation cycle
 13. **Dial → Narrative Self**: DA modulates episode salience via gain function
+14. **Predictive Loop → Counterfactuals**: decoupled simulation preserves model (predict without update)
+15. **Counterfactuals → Memory**: high-contrastive outcomes become high-priority traces via outcomesAsTraces
+16. **Narrative Self → Counterfactuals**: episode boundaries as branch points for narrative-branch generator
+17. **Observer → Counterfactuals**: divergence magnitudes drive error-based scenario generation
+18. **Dial → Counterfactuals**: DA modulates exploration breadth via gain function
+19. **Intentional Stance → Observer**: stance accuracy as self-report for divergence detection
+20. **Intentional Stance + Counterfactuals**: adapter interprets simulated (counterfactual) behavior
+21. **Intentional Stance wraps Pandemonium**: BehaviorTap over competitive resolution
 
-File: `packages/neuro-patterns/src/lib/composition.spec.ts` (15 tests, ~143 total across 9 spec files)
+File: `packages/neuro-patterns/src/lib/composition.spec.ts` (23 tests), 209 total across 11 spec files
 
 ## Implemented Patterns (Details)
 
@@ -94,12 +104,31 @@ Implemented and composition-validated. See Current State above.
 - **Anti-patterns**: The Autobiographer, The Unchanging Core, The Single Draft, Narrative Confabulation, Reconstruction Storm
 - **Tests**: 25 tests covering segmentation strategies, editorial strategies, coherence metrics, Multiple Drafts, composition bridges, anti-Cartesian constraint
 
-## Future Patterns (Ordered by Dependency)
+### ~~Pattern #10: Repertoire of Counterfactuals~~ — DONE
 
-| Pattern | Agent | Dependency | Notes |
-|---------|-------|------------|-------|
-| Repertoire of Counterfactuals | Deutsch | Full substrate now ready: Memory + Dial + Narrative Self | Categorically new mode of cognition — modal reasoning. Deutsch flags: highest priority now that substrate is complete |
-| Intentional Stance Adapter | Dennett | Benefits from all above | Uniform belief-desire-act interface wrapping any subsystem |
+- **Lead framing**: Deutsch's constructor-theoretic counterfactual reasoning (modal reasoning is categorically distinct from prediction)
+- **Dennett's condition**: Anti-Cartesian — generators are mechanical processes (error-driven, narrative-branch, stochastic), NOT intelligent agents choosing "interesting" counterfactuals
+- **Damasio's condition**: Hippocampal dual role (fast encoder + simulation engine); predictiveLayerAsSimulator represents decoupled preplay; reality monitoring via immutable source tag on Scenario
+- **Core interfaces**: `Intervention<T>` (Pearl's do-operator, NO actual field — state-independent), `Scenario<T>`, `DecoupledSimulator<T>`, `ScenarioGenerator<T>`, `ContrastiveEvaluator<T>`, `CounterfactualOutcome<T>`, `GenerationContext<T>`, `CounterfactualEngine<T>`
+- **Factory functions**: `createCounterfactualEngine()`, `predictiveLayerAsSimulator()`, `errorDrivenGenerator()`, `narrativeBranchGenerator()`, `stochasticGenerator()`, `absoluteContrast()`, `outcomesAsTraces()`
+- **Brain mapping**: Hippocampal preplay (Dragoi & Tonegawa 2011), DMN simulation (Schacter et al. 2007), PFC model-based planning (Daw et al. 2005), OFC counterfactual valuation (Wallis 2007), DA modulation (Wunderlich et al. 2012)
+- **Anti-patterns**: The Omniscient Simulator, The Armchair Philosopher, The Crystal Ball, The Homunculus Questioner
+- **Composition seams**: Predictive Loop → decoupled simulation, Memory → consolidated substrate, Counterfactuals → Memory via outcomesAsTraces, Narrative Self → branch points, Dial → breadth modulation, Observer → error-driven generation, Counterfactuals → GW (broadcast candidates)
+- **Tests**: 25 tests covering interventions, scenarios, simulators, generators, evaluators, full pipeline, composition bridges, anti-Cartesian enforcement, pattern descriptor
+
+### ~~Pattern #11: Intentional Stance Adapter~~ — DONE
+
+- **Lead framing**: Dennett's intentional stance as predictive strategy (epistemology, not ontology)
+- **Deutsch's conditions**: Structural criterion for stance applicability, beliefs/desires as functional characterizations, bidirectional counterfactualStance bridge, Observer composition for stance accuracy monitoring
+- **Damasio's condition**: rTPJ belief inference (Saxe & Kanwisher 2003), mPFC desire inference (Amodio & Frith 2006), STS action understanding (Pelphrey et al. 2004), ACCg social prediction error (Apps et al. 2016), somatic attribution as optional composition bridge
+- **Core interfaces**: `Belief<T>`, `Desire<T>`, `StanceLevel`, `StancePrediction<T>`, `BehaviorTap<T>` (read-only), `BeliefInferenceStrategy<T>`, `DesireInferenceStrategy<T>`, `Rationalizer<T>`, `IntentionalStanceAdapter<T>`
+- **Factory functions**: `createIntentionalStanceAdapter()`, `latestOutputBelief()`, `trendBelief()`, `directionalDesire()`, `errorMinimizationDesire()`, `linearRationalizer()`, `stanceAsSelfReport()`
+- **Brain mapping**: rTPJ (beliefs), mPFC (desires), dmPFC (rationality), aSTS (action prediction), anterior insula/dACC (stance demotion), TPJ+hippocampus (counterfactual mentalizing)
+- **Anti-patterns**: Cartesian Gravity Well, Stance Absolutist, Mind Reader, Over-Mentalizer, Belief Reifier, Stance-Dependent Controller
+- **Anti-Cartesian invariant**: BehaviorTap is read-only. Adapter has NO side effects on wrapped system. Remove adapter, behavior unchanged.
+- **Stance demotion**: Mechanical — accuracy over sliding window drops below threshold → intentional → design → physical. Promotes back when accuracy improves.
+- **Composition seams**: stanceAsSelfReport → Observer, adapter interprets simulated (counterfactual) behavior, BehaviorTap wraps Pandemonium/PredictiveLoop/NarrativeSelf
+- **Tests**: 27 tests covering belief inference, desire inference, rationalizer, adapter core, stance demotion, anti-Cartesian enforcement, composition bridges, pattern descriptor
 
 ## Architectural Principles (Shared Constraints)
 
@@ -117,6 +146,9 @@ Implemented and composition-validated. See Current State above.
 - [x] Implemented Pattern #8: Neuromodulatory Dial (Damasio lead, 2026-02-16)
 - [x] Implemented Pattern #9: Narrative Self Aggregator (Dennett lead, 2026-02-16)
 - [x] Updated composition tests with Dial and Narrative Self seams
+- [x] Implemented Pattern #10: Repertoire of Counterfactuals (Deutsch lead, 2026-02-16)
+- [x] Implemented Pattern #11: Intentional Stance Adapter (Dennett lead, 2026-02-16)
+- [x] Updated composition tests with Counterfactual and Intentional Stance seams (21 total)
 
 ## Agent Clarifications on Record
 
@@ -124,3 +156,4 @@ Implemented and composition-validated. See Current State above.
 - **Deutsch on Principle #5**: Neuroanatomical grounding is consistent with anti-reductionism — it requires mapping, not reduction. Higher-level patterns remain autonomous at their own explanatory level
 - **Deutsch on future prioritization**: Repertoire-of-Counterfactuals fills the most fundamental epistemological gap (modal reasoning) and should be prioritized over Narrative Self and Dial when the substrate is ready
 - **2026-02-16 decision (2-1)**: Dial + Narrative Self implemented before Counterfactuals. Deutsch noted objection; substrate for Counterfactuals (Memory + Dial + Narrative Self) is now complete. Counterfactuals becomes Pattern #10
+- **2026-02-16 consensus (3-0)**: Pattern #10 (Counterfactuals) implemented first, then Pattern #11 (Intentional Stance). Dependency is one-directional: #11's counterfactualStance bridge requires #10. Deutsch's key condition: Intervention<T> has NO actual field (state-independent do-operator). Dennett's key condition: BehaviorTap is read-only, adapter is epistemology not ontology. Damasio's key condition: hippocampal dual role (encoder + simulator), reality monitoring via source tag.

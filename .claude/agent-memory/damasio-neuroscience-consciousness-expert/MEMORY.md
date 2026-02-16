@@ -18,10 +18,26 @@ See `.claude/agent-memory/consensus-strategy.md` for full consensus document. Su
 - **Pattern #6: Heterophenomenological Observer** -- Dennett's skeptical telemetry. Includes modulation feedback interface (MY condition) bridging toward Neuromodulatory Dial.
 - **Pattern #7: Adaptive Repertoire** -- Deutsch's error-correcting framing + MY Hebbian self-organization as primary DiversityStrategy. Homeostatic constraints included.
 
-## Future Patterns (not yet scheduled)
-- Narrative Self Aggregator (consumes Memory Consolidation output)
-- Neuromodulatory Dial (meta-control; partially bridged by Observer's modulation feedback)
-- Repertoire of Counterfactuals (requires memory + observer substrate)
+## Implemented Patterns (continued)
+5. **Memory Consolidation Loop** (`memory-consolidation.ts`)
+6. **Heterophenomenological Observer** (`heterophenomenological-observer.ts`)
+7. **Adaptive Repertoire** (`adaptive-repertoire.ts`)
+8. **Neuromodulatory Dial** (`neuromodulatory-dial.ts`) -- MY lead pattern
+9. **Narrative Self Aggregator** (`narrative-self.ts`)
+
+## Upcoming Patterns (neuroanatomical grounding provided)
+- **Pattern #10: Repertoire of Counterfactuals** (Deutsch lead) -- see `patterns-10-11-grounding.md`
+  - Key circuits: hippocampal preplay/prospective coding, DMN simulation, PFC model-based planning, OFC counterfactual valuation
+  - MY key contributions: reality monitoring via source tagging (Simons et al. 2008), four Dial gain functions (DA→breadth, ACh→generativity, 5-HT→depth, NE→focus), somatic markers in counterfactual regret
+  - Critical constraint: SimulationEngine is categorically different from ReplayStrategy (generation vs selection)
+  - Critical constraint: EvaluationFunction is mandatory (OFC grounding; no unvalued counterfactuals)
+  - Critical constraint: immutable source tag prevents confabulation (mPFC reality monitoring)
+- **Pattern #11: Intentional Stance Adapter** (Dennett lead) -- see `patterns-10-11-grounding.md`
+  - Key circuits: rTPJ perspective-taking, mPFC self/other, STS action understanding, ACCg social prediction error
+  - MY key contributions: somatic marker hypothesis applied to mentalizing (embodied simulation, "as-if" body loop), four Dial gain functions (DA→depth, 5-HT→richness, NE→stance complexity via inverted-U, ACh not specified)
+  - Critical constraint: attribution must be revisable (TPJ continuous updating)
+  - Critical constraint: no direct access to target's internal states (all inference)
+  - Critical constraint: self-other distinction is load-bearing (mPFC damage produces egocentric projection)
 
 ## Architectural Principles (ratified consensus)
 1. Substrate independence: memory/knowledge patterns specify transformations, not encodings
