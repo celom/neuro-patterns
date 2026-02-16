@@ -4,7 +4,29 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Neuro Patterns is a TypeScript library cataloging design patterns for neural model architectures, in the style of the Gang of Four. It documents recurring solutions (attention mechanisms, residual connections, MoE gating, adapters, etc.) as formal, composable patterns.
+Neuro Patterns is a TypeScript library cataloging design patterns for cognitive architecture, in the style of the Gang of Four. Each pattern is grounded in identifiable brain circuits (with citations), mapped to software analogues, and designed for formal composition. Patterns are developed through a three-agent consensus process (Damasio/neuroscience, Dennett/philosophy, Deutsch/epistemology).
+
+### Implemented Patterns
+
+| # | Pattern | Module | Role |
+|---|---------|--------|------|
+| 1 | Neural Pattern | `neural-pattern.ts` | Base type: participants, collaborations, consequences, knownUses |
+| 2 | Predictive Loop | `predictive-loop.ts` | Vertical error-correction: top-down predictions, bottom-up errors |
+| 3 | Pandemonium Engine | `pandemonium.ts` | Horizontal competition: demons bid, inhibition resolves |
+| 4 | Global Workspace Broadcast | `global-workspace.ts` | Information integration: salience competition, broadcast to all |
+| 5 | Memory Consolidation Loop | `memory-consolidation.ts` | Temporal persistence: fast buffer, selective replay, slow consolidation |
+| 6 | Heterophenomenological Observer | `heterophenomenological-observer.ts` | Meta-level monitoring: self-reports vs observations, divergence detection |
+| 7 | Adaptive Repertoire | `adaptive-repertoire.ts` | Cooperative population coding: differently-wrong members cross-check to cancel errors |
+
+All modules live in `packages/neuro-patterns/src/lib/`. Integration tests in `composition.spec.ts` validate cross-pattern composition.
+
+### Architectural Principles
+
+1. **Substrate independence** — knowledge defined by transformability, not encoding
+2. **Composability** — every new pattern specifies composition with existing ones
+3. **Anti-Cartesian** — no centralized observer or homunculus
+4. **Hard-to-vary** — every component load-bearing
+5. **Neuroanatomical grounding** — maps to identifiable brain circuits with citations
 
 ## Build System
 
@@ -21,8 +43,10 @@ bunx nx run-many -t lint test build typecheck  # run all CI targets
 
 To run a single test file:
 ```sh
-bunx vitest run packages/neuro-patterns/src/lib/neuro-patterns.spec.ts
+bunx vitest run packages/neuro-patterns/src/lib/predictive-loop.spec.ts
 ```
+
+**Note:** Tests must run through Nx (`bunx nx test`) or from the package directory — running bare `bunx vitest run` from the repo root won't inject Vitest globals.
 
 ## Architecture
 
@@ -42,3 +66,18 @@ bunx vitest run packages/neuro-patterns/src/lib/neuro-patterns.spec.ts
 
 - Prettier with `singleQuote: true`
 - ESLint extends `@nx/eslint-plugin` flat configs; enforces `@nx/enforce-module-boundaries`
+
+## Code Conventions
+
+- Factory functions: `createX()` pattern (e.g. `createPredictiveHierarchy`, `createRepertoire`)
+- Pattern descriptors: `NeuralPattern<TParticipants>` type with participants, collaborations, consequences, knownUses
+- Each pattern module exports: interfaces, factory function(s), and a `NeuralPattern` descriptor constant
+- Tests: Vitest with globals enabled, `*.spec.ts` convention, colocated with source
+
+## Agent Memory
+
+Three-agent consensus process stores design rationale and roadmap in `.claude/agent-memory/`:
+- `consensus-strategy.md` — ratified roadmap and shared principles
+- `damasio-neuroscience-consciousness-expert/` — neuroscience grounding notes
+- `dennett-philosopher/` — philosophical coherence and anti-Cartesian review
+- `deutsch-knowledge-theorist/` — epistemological critique and hard-to-vary analysis
