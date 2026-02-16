@@ -2,10 +2,19 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import * as path from 'path';
 
 export default defineConfig(() => ({
   root: import.meta.dirname,
   cacheDir: '../../node_modules/.vite/packages/demo-triage',
+  resolve: {
+    alias: {
+      '@neuro-patterns/neuro-patterns': path.resolve(
+        import.meta.dirname,
+        '../neuro-patterns/src/index.ts'
+      ),
+    },
+  },
   server: {
     port: 4200,
     host: 'localhost',
