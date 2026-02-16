@@ -51,7 +51,25 @@ import {
   narrativeAsSelfReport,
   narrativeAsConsolidationTarget,
   _resetEpisodeCounter,
+  type Episode,
 } from './narrative-self.js';
+import {
+  createCounterfactualEngine,
+  predictiveLayerAsSimulator,
+  stochasticGenerator,
+  errorDrivenGenerator,
+  narrativeBranchGenerator,
+  absoluteContrast,
+  outcomesAsTraces,
+} from './counterfactual-engine.js';
+import {
+  createIntentionalStanceAdapter,
+  latestOutputBelief,
+  errorMinimizationDesire,
+  linearRationalizer,
+  stanceAsSelfReport,
+  type BehaviorTap,
+} from './intentional-stance.js';
 
 // ---------------------------------------------------------------------------
 // Test-local helpers
@@ -773,6 +791,352 @@ describe('Pattern composition', () => {
       const modulatedSalience = self.currentState!.totalSalience;
 
       expect(modulatedSalience).toBeGreaterThan(baselineSalience);
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // Counterfactual Engine composition
+  // -----------------------------------------------------------------------
+  describe('Counterfactual Engine composition', () => {
+    it('Predictive Loop -> Counterfactuals: decoupled simulation preserves model', () => {
+      // Train a predictor (consolidated knowledge)
+      const layer = createNumericPredictor(0);
+      for (let i = 0; i < 50; i++) {
+        const pred = layer.predict(10);
+        const err = layer.computeError(pred, 10);
+        layer.update(err);
+      }
+
+      // Use trained layer as simulator
+      const sim = predictiveLayerAsSimulator(layer);
+      const gen = stochasticGenerator<number>(
+        (actual) => ({ variable: 'perturb', apply: (s) => s + 50 }),
+        5
+      );
+      const engine = createCounterfactualEngine({
+        simulator: sim,
+        generators: [gen],
+        evaluator: absoluteContrast(),
+        maxScenarios: 5,
+      });
+
+      // Record prediction before counterfactual reasoning
+      const beforePred = layer.predict(10);
+
+      // Run many counterfactual evaluations
+      for (let i = 0; i < 20; i++) {
+        engine.evaluate(10, {
+          recentErrors: [],
+          recentDivergences: [],
+          narrativeEpisodes: [],
+          explorationBreadth: 0.5,
+        });
+      }
+
+      // Model is UNCHANGED (decoupling invariant)
+      expect(layer.predict(10)).toBe(beforePred);
+    });
+
+    it('Counterfactuals -> Memory: high-contrastive outcomes become high-priority traces', () => {
+      const sim = predictiveLayerAsSimulator(createNumericPredictor(0));
+      const gen = stochasticGenerator<number>(
+        (actual) => ({ variable: 'r', apply: (s) => s + 100 }),
+        3
+      );
+      const engine = createCounterfactualEngine({
+        simulator: sim,
+        generators: [gen],
+        evaluator: absoluteContrast(),
+        maxScenarios: 10,
+      });
+
+      const outcomes = engine.evaluate(0, {
+        recentErrors: [],
+        recentDivergences: [],
+        narrativeEpisodes: [],
+        explorationBreadth: 0.5,
+      });
+
+      // Convert to traces and encode into buffer
+      const traces = outcomesAsTraces(outcomes, 0.5);
+      const buffer = createExperienceBuffer<number>(50);
+      for (const t of traces) {
+        buffer.encode(t.content, t.priority);
+      }
+
+      expect(buffer.traces().length).toBe(3);
+      // Highest contrastive value → highest priority trace
+      expect(buffer.traces()[0].priority).toBeGreaterThan(0);
+    });
+
+    it('Narrative Self -> Counterfactuals: episode boundaries as branch points', () => {
+      // Create narrative self with episodes
+      const buffer = createExperienceBuffer<number>(50);
+      buffer.encode(10, 1);
+      buffer.encode(20, 5); // high salience boundary
+      buffer.encode(30, 1);
+      buffer.encode(40, 5); // high salience boundary
+      buffer.encode(50, 1);
+
+      _resetEpisodeCounter();
+      const self = createNarrativeSelf({
+        traceSource: () => buffer.traces(),
+        segmentation: temporalSegmentation(2, (cs) => cs[cs.length - 1]),
+        editorial: recencyEditorial(0.9),
+        coherence: tagCoherence(),
+      });
+
+      const state = self.reconstruct();
+
+      // Use narrative episodes as counterfactual branch points
+      const sim = predictiveLayerAsSimulator(createNumericPredictor(0));
+      const gen = narrativeBranchGenerator<number>(
+        (actual, episode) => ({
+          variable: `alt-${episode.id}`,
+          apply: (s) => s + episode.content,
+        })
+      );
+
+      const engine = createCounterfactualEngine({
+        simulator: sim,
+        generators: [gen],
+        evaluator: absoluteContrast(),
+        maxScenarios: 20,
+      });
+
+      const outcomes = engine.evaluate(0, {
+        recentErrors: [],
+        recentDivergences: [],
+        narrativeEpisodes: state.trajectory as readonly Episode<number>[],
+        explorationBreadth: 0.5,
+      });
+
+      // One counterfactual per narrative episode
+      expect(outcomes.length).toBe(state.trajectory.length);
+    });
+
+    it('Observer -> Counterfactuals: divergences drive error-based generation', () => {
+      // Observer detects divergences
+      const observer = createObserver<number>({
+        strategy: absoluteDivergence(0),
+      });
+
+      observer.collectReport({
+        content: 0.9,
+        source: 'model',
+        timestamp: 0,
+        confidence: 0.8,
+      });
+      observer.collectObservation({
+        content: 0.1,
+        probe: 'reality',
+        timestamp: 0,
+      });
+
+      const divergences = observer.detectDivergences();
+      expect(divergences.length).toBeGreaterThan(0);
+
+      // Wire divergences into counterfactual context
+      const sim = predictiveLayerAsSimulator(createNumericPredictor(0));
+      const gen = errorDrivenGenerator<number>(
+        (actual, idx) => ({
+          variable: `div-${idx}`,
+          apply: (s) => s + (idx + 1) * 10,
+        })
+      );
+
+      const engine = createCounterfactualEngine({
+        simulator: sim,
+        generators: [gen],
+        evaluator: absoluteContrast(),
+        maxScenarios: 10,
+      });
+
+      const outcomes = engine.evaluate(0, {
+        recentErrors: divergences.map((d) => d.magnitude),
+        recentDivergences: divergences.map((d) => d.magnitude),
+        narrativeEpisodes: [],
+        explorationBreadth: 0.5,
+      });
+
+      expect(outcomes.length).toBeGreaterThan(0);
+    });
+
+    it('Dial -> Counterfactuals: DA modulates exploration breadth', () => {
+      const breadths: number[] = [];
+      const gen = stochasticGenerator<number>(
+        (actual, breadth) => {
+          breadths.push(breadth);
+          return { variable: 'r', apply: (s) => s + breadth };
+        },
+        1
+      );
+      const sim = predictiveLayerAsSimulator(createNumericPredictor(0));
+      const engine = createCounterfactualEngine({
+        simulator: sim,
+        generators: [gen],
+        evaluator: absoluteContrast(),
+        maxScenarios: 10,
+      });
+
+      // Simulate DA-modulated exploration breadth
+      let explorationBreadth = 0.5;
+      const config = createDefaultDialConfig();
+      config.gains = [
+        {
+          channel: 'dopamine',
+          targetParam: 'counterfactual.breadth',
+          apply(effective) {
+            explorationBreadth = 0.1 + effective * 0.9;
+          },
+        },
+      ];
+      const dial = createDialController(config);
+
+      // Low DA → narrow breadth
+      dial.tick();
+      engine.evaluate(0, {
+        recentErrors: [],
+        recentDivergences: [],
+        narrativeEpisodes: [],
+        explorationBreadth,
+      });
+      const narrowBreadth = breadths[breadths.length - 1];
+
+      // High DA → broad breadth
+      dial.drive({
+        channel: 'dopamine',
+        magnitude: 0.5,
+        mode: 'phasic',
+        source: 'reward',
+      });
+      dial.tick();
+      engine.evaluate(0, {
+        recentErrors: [],
+        recentDivergences: [],
+        narrativeEpisodes: [],
+        explorationBreadth,
+      });
+      const broadBreadth = breadths[breadths.length - 1];
+
+      expect(broadBreadth).toBeGreaterThan(narrowBreadth);
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // Intentional Stance Adapter composition
+  // -----------------------------------------------------------------------
+  describe('Intentional Stance Adapter composition', () => {
+    it('Intentional Stance -> Observer: stance accuracy as self-report', () => {
+      const tap: BehaviorTap<number> = { observe: () => 42 };
+      const adapter = createIntentionalStanceAdapter({
+        tap,
+        beliefStrategy: latestOutputBelief<number>(),
+        desireStrategy: errorMinimizationDesire<number>((obs) => Math.abs(obs)),
+        rationalizer: linearRationalizer<number>((b) => b, 1),
+        accuracy: (pred, actual) => 1 / (1 + Math.abs(pred - actual)),
+        demotionThreshold: 0.3,
+        windowSize: 5,
+      });
+
+      adapter.interpret();
+      adapter.scorePrediction(42);
+
+      const report = stanceAsSelfReport(adapter);
+
+      // Observer can use this report for divergence detection
+      const observer = createObserver<number>({
+        strategy: absoluteDivergence(0),
+      });
+
+      observer.collectReport(report);
+      observer.collectObservation({
+        content: 0.5, // expected accuracy baseline
+        probe: 'stance-accuracy-baseline',
+        timestamp: report.timestamp,
+      });
+
+      const divergences = observer.detectDivergences();
+      // Report accuracy (1.0) vs baseline (0.5) → divergence detected
+      expect(divergences.length).toBeGreaterThan(0);
+    });
+
+    it('Intentional Stance + Counterfactual Engine: adapter interprets simulated behavior', () => {
+      // Train a predictor
+      const layer = createNumericPredictor(5);
+      const sim = predictiveLayerAsSimulator(layer);
+
+      // Generate counterfactual outcomes
+      const gen = stochasticGenerator<number>(
+        (actual) => ({ variable: 'cf', apply: (s) => s + 50 }),
+        3
+      );
+      const engine = createCounterfactualEngine({
+        simulator: sim,
+        generators: [gen],
+        evaluator: absoluteContrast(),
+        maxScenarios: 5,
+      });
+
+      const outcomes = engine.evaluate(10, {
+        recentErrors: [],
+        recentDivergences: [],
+        narrativeEpisodes: [],
+        explorationBreadth: 0.5,
+      });
+
+      // Adapter interprets the simulated outcomes as behavior
+      let idx = 0;
+      const tap: BehaviorTap<number> = {
+        observe: () => outcomes[idx++].simulatedOutcome,
+      };
+
+      const adapter = createIntentionalStanceAdapter({
+        tap,
+        beliefStrategy: latestOutputBelief<number>(),
+        desireStrategy: errorMinimizationDesire<number>((obs) => Math.abs(obs - 100)),
+        rationalizer: linearRationalizer<number>((b, d, s) => b + (d - b) * s, 0.3),
+        accuracy: (pred, actual) => 1 / (1 + Math.abs(pred - actual)),
+        demotionThreshold: 0.3,
+        windowSize: 5,
+      });
+
+      // Adapter can attribute beliefs/desires to counterfactual behavior
+      const result = adapter.interpret();
+      expect(result.belief.content).toBe(outcomes[0].simulatedOutcome);
+      expect(result.prediction).toBeDefined();
+    });
+
+    it('Intentional Stance wraps Pandemonium via BehaviorTap', () => {
+      // Create a pandemonium engine
+      const demons: Demon<number, number>[] = [
+        { evaluate: (input) => ({ demonId: 'a', output: input * 2, strength: 0.8 }) },
+        { evaluate: (input) => ({ demonId: 'b', output: input * 3, strength: 0.3 }) },
+      ];
+      const pandemonium = createPandemonium(demons, winnerTakeAll());
+
+      // Wrap pandemonium as behavior source
+      const lastInput = 10;
+      const tap: BehaviorTap<number> = {
+        observe: () => {
+          const bids = pandemonium.compete(lastInput);
+          return bids.length > 0 ? bids[0].output : 0;
+        },
+      };
+
+      const adapter = createIntentionalStanceAdapter({
+        tap,
+        beliefStrategy: latestOutputBelief<number>(),
+        desireStrategy: errorMinimizationDesire<number>((obs) => Math.abs(obs)),
+        rationalizer: linearRationalizer<number>((b, d, s) => b + (d - b) * s, 0.5),
+        accuracy: (pred, actual) => 1 / (1 + Math.abs(pred - actual)),
+        demotionThreshold: 0.3,
+        windowSize: 5,
+      });
+
+      const result = adapter.interpret();
+      // Demon 'a' wins (strength 0.8 > 0.3), output = 10*2 = 20
+      expect(result.belief.content).toBe(20);
     });
   });
 });

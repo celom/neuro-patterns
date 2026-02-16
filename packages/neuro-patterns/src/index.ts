@@ -7,3 +7,5 @@ export * from './lib/heterophenomenological-observer.js';
 export * from './lib/adaptive-repertoire.js';
 export * from './lib/neuromodulatory-dial.js';
 export * from './lib/narrative-self.js';
+export * from './lib/counterfactual-engine.js';
+export * from './lib/intentional-stance.js';
