@@ -186,5 +186,7 @@ export const PANDEMONIUM: NeuralPattern<PandemoniumParticipants> = {
     'Memory Consolidation Loop',
     'Heterophenomenological Observer',
     'Adaptive Repertoire',
+    'Neuromodulatory Dial',
+    'Narrative Self Aggregator',
   ],
 };

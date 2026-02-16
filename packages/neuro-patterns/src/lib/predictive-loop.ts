@@ -126,5 +126,7 @@ export const PREDICTIVE_LOOP: NeuralPattern<PredictiveLoopParticipants> = {
     'Memory Consolidation Loop',
     'Heterophenomenological Observer',
     'Adaptive Repertoire',
+    'Neuromodulatory Dial',
+    'Narrative Self Aggregator',
   ],
 };

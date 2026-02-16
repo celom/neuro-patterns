@@ -295,5 +295,7 @@ export const MEMORY_CONSOLIDATION: NeuralPattern<MemoryConsolidationParticipants
       'Pandemonium Engine',
       'Heterophenomenological Observer',
       'Adaptive Repertoire',
+      'Neuromodulatory Dial',
+      'Narrative Self Aggregator',
     ],
   };

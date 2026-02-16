@@ -507,5 +507,7 @@ export const ADAPTIVE_REPERTOIRE: NeuralPattern<AdaptiveRepertoireParticipants> 
       'Predictive Loop',
       'Memory Consolidation Loop',
       'Heterophenomenological Observer',
+      'Neuromodulatory Dial',
+      'Narrative Self Aggregator',
     ],
   };

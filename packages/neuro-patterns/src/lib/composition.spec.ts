@@ -35,6 +35,23 @@ import {
   type RepertoireMember,
   type Contribution,
 } from './adaptive-repertoire.js';
+import {
+  createDialController,
+  createDefaultDialConfig,
+  dopamineToPandemoniumTemperature,
+  norepinephrineToPrecisionGain,
+  acetylcholineToLearningRate,
+  serotoninToTemporalWindow,
+} from './neuromodulatory-dial.js';
+import {
+  createNarrativeSelf,
+  temporalSegmentation,
+  recencyEditorial,
+  tagCoherence,
+  narrativeAsSelfReport,
+  narrativeAsConsolidationTarget,
+  _resetEpisodeCounter,
+} from './narrative-self.js';
 
 // ---------------------------------------------------------------------------
 // Test-local helpers
@@ -538,6 +555,224 @@ describe('Pattern composition', () => {
       expect(divergences[0].report.content).toBeLessThan(
         divergences[0].observation.content
       );
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // Neuromodulatory Dial composition
+  // -----------------------------------------------------------------------
+  describe('Neuromodulatory Dial composition', () => {
+    it('Observer divergence -> NE drive -> Predictive Loop precision modulation', () => {
+      let precision = 0;
+      const config = createDefaultDialConfig();
+      config.gains = [
+        norepinephrineToPrecisionGain((g) => (precision = g), 0.1, 1.0),
+      ];
+      const dial = createDialController(config);
+
+      // Baseline
+      dial.tick();
+      const baselinePrecision = precision;
+
+      // Simulate Observer detecting divergence → drives NE
+      const observer = createObserver<number>({
+        strategy: absoluteDivergence(10),
+        modulationThreshold: 0.1,
+      });
+      observer.registerModulationTarget('dial-ne', {
+        onModulation(signal) {
+          dial.drive({
+            channel: 'norepinephrine',
+            magnitude: signal.adjustment * 0.3,
+            mode: 'phasic',
+            source: 'observer',
+          });
+        },
+      });
+
+      // Report high confidence, observe poor performance
+      observer.collectReport({
+        content: 0.9,
+        source: 'predictive-loop',
+        timestamp: 0,
+        confidence: 0.9,
+      });
+      observer.collectObservation({
+        content: 0.1,
+        probe: 'actual-performance',
+        timestamp: 0,
+      });
+      observer.observe();
+
+      dial.tick();
+
+      // NE boost should increase precision
+      expect(precision).toBeGreaterThan(baselinePrecision);
+    });
+
+    it('Dial modulates multiple patterns simultaneously', () => {
+      let temperature = 1.0;
+      let precision = 0;
+      let learningRate = 0;
+      let temporalWindow = 0;
+
+      const config = createDefaultDialConfig();
+      config.gains = [
+        dopamineToPandemoniumTemperature((t) => (temperature = t), 0.1, 2.0),
+        norepinephrineToPrecisionGain((g) => (precision = g), 0.1, 1.0),
+        acetylcholineToLearningRate((lr) => (learningRate = lr), 0.01, 0.5),
+        serotoninToTemporalWindow((w) => (temporalWindow = w), 10, 100),
+      ];
+      const dial = createDialController(config);
+
+      dial.tick();
+
+      // All four gains should have been applied
+      expect(temperature).toBeGreaterThan(0);
+      expect(precision).toBeGreaterThan(0);
+      expect(learningRate).toBeGreaterThan(0);
+      expect(temporalWindow).toBeGreaterThan(0);
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // Narrative Self Aggregator composition
+  // -----------------------------------------------------------------------
+  describe('Narrative Self Aggregator composition', () => {
+    beforeEach(() => {
+      _resetEpisodeCounter();
+    });
+
+    it('Memory Consolidation -> Narrative Self: buffer traces as source', () => {
+      const buffer = createExperienceBuffer<number>(50);
+      for (let i = 0; i < 10; i++) {
+        buffer.encode(i * 10, i % 3 === 0 ? 5 : 1);
+      }
+
+      const self = createNarrativeSelf({
+        traceSource: () => buffer.traces(),
+        segmentation: temporalSegmentation(3, (cs) => cs[cs.length - 1]),
+        editorial: recencyEditorial(0.95),
+        coherence: tagCoherence(),
+      });
+
+      const state = self.reconstruct();
+      expect(state.trajectory.length).toBeGreaterThan(0);
+      expect(state.totalSalience).toBeGreaterThan(0);
+    });
+
+    it('Narrative Self -> Observer: coherence divergence detection', () => {
+      const buffer = createExperienceBuffer<number>(50);
+      buffer.encode(10, 1);
+      buffer.encode(20, 1);
+
+      const self = createNarrativeSelf({
+        traceSource: () => buffer.traces(),
+        segmentation: temporalSegmentation(10, (cs) => cs[cs.length - 1]),
+        editorial: { compose: (eps) => eps },
+        coherence: tagCoherence(),
+      });
+
+      self.reconstruct();
+      const report = narrativeAsSelfReport(self)!;
+
+      const observer = createObserver<number>({
+        strategy: absoluteDivergence(1_000_000),
+      });
+
+      observer.collectReport(report);
+      observer.collectObservation({
+        content: 0.2,
+        probe: 'behavioral-coherence',
+        timestamp: report.timestamp,
+      });
+
+      const divergences = observer.detectDivergences();
+      expect(divergences.length).toBeGreaterThan(0);
+    });
+
+    it('Narrative Self -> Consolidation: narrative reconstruction as target', () => {
+      const buffer = createExperienceBuffer<number>(50);
+      buffer.encode(10, 1);
+      buffer.encode(20, 1);
+
+      let consolidatedState: { coherence: number } | null = null;
+      const self = createNarrativeSelf({
+        traceSource: () => buffer.traces(),
+        segmentation: temporalSegmentation(10, (cs) => cs[cs.length - 1]),
+        editorial: { compose: (eps) => eps },
+        coherence: tagCoherence(),
+      });
+
+      const target = narrativeAsConsolidationTarget({
+        narrative: self,
+        onConsolidated: (state) => {
+          consolidatedState = { coherence: state.coherence };
+        },
+      });
+
+      const consolidation = createConsolidationLoop(
+        buffer,
+        sequentialReplay(5),
+        target as ConsolidationTarget<number>,
+      );
+
+      consolidation.cycle();
+      expect(consolidatedState).not.toBeNull();
+      expect(consolidatedState!.coherence).toBeGreaterThanOrEqual(0);
+    });
+
+    it('Dial -> Narrative Self: DA modulates episode salience via gain function', () => {
+      const buffer = createExperienceBuffer<number>(50);
+      buffer.encode(10, 1);
+      buffer.encode(20, 1);
+      buffer.encode(30, 1);
+
+      let salienceMultiplier = 1.0;
+
+      const self = createNarrativeSelf({
+        traceSource: () => buffer.traces(),
+        segmentation: temporalSegmentation(10, (cs) => cs[cs.length - 1]),
+        editorial: {
+          compose(episodes) {
+            return episodes.map((e) => ({
+              ...e,
+              salience: e.salience * salienceMultiplier,
+            }));
+          },
+        },
+        coherence: tagCoherence(),
+      });
+
+      // Baseline
+      self.reconstruct();
+      const baselineSalience = self.currentState!.totalSalience;
+
+      // Dial drives DA high → gain function increases salience multiplier
+      const config = createDefaultDialConfig();
+      config.gains = [
+        {
+          channel: 'dopamine',
+          targetParam: 'narrative.salienceMultiplier',
+          apply(effective) {
+            salienceMultiplier = 0.5 + effective;
+          },
+        },
+      ];
+      const dial = createDialController(config);
+      dial.drive({
+        channel: 'dopamine',
+        magnitude: 0.3,
+        mode: 'phasic',
+        source: 'reward',
+      });
+      dial.tick();
+
+      _resetEpisodeCounter();
+      self.reconstruct();
+      const modulatedSalience = self.currentState!.totalSalience;
+
+      expect(modulatedSalience).toBeGreaterThan(baselineSalience);
     });
   });
 });
