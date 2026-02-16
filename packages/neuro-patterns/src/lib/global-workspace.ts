@@ -141,5 +141,6 @@ export const GLOBAL_WORKSPACE: NeuralPattern<GlobalWorkspaceParticipants> = {
     'Predictive Loop',
     'Memory Consolidation Loop',
     'Heterophenomenological Observer',
+    'Adaptive Repertoire',
   ],
 };

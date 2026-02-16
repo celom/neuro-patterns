@@ -345,5 +345,6 @@ export const HETEROPHENOMENOLOGICAL_OBSERVER: NeuralPattern<Heterophenomenologic
       'Predictive Loop',
       'Memory Consolidation Loop',
       'Neuromodulatory Dial',
+      'Adaptive Repertoire',
     ],
   };

@@ -294,5 +294,6 @@ export const MEMORY_CONSOLIDATION: NeuralPattern<MemoryConsolidationParticipants
       'Predictive Loop',
       'Pandemonium Engine',
       'Heterophenomenological Observer',
+      'Adaptive Repertoire',
     ],
   };
