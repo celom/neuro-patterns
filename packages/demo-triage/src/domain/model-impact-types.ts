@@ -6,6 +6,9 @@ export interface ModelSnapshot {
   avgMagnitude: number;
   memberWeights: number[];
   bufferFillRatio: number;
+  dialEffectiveLevels: Record<string, number>;
+  narrativeCoherence: number;
+  stanceAccuracy: number;
 }
 
 export interface Drifts {
@@ -14,6 +17,9 @@ export interface Drifts {
   weightDrift: number;
   modulationPressure: number;
   magnitudeDrift: number;
+  dialDrift: number;
+  narrativeCoherenceDrift: number;
+  stanceDrift: number;
 }
 
 export interface ModelImpactState {

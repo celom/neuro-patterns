@@ -7,6 +7,10 @@ import { WorkspaceStage } from './stages/workspace-stage';
 import { MemoryStage } from './stages/memory-stage';
 import { PredictorStage } from './stages/predictor-stage';
 import { ObserverStage } from './stages/observer-stage';
+import { DialStage } from './stages/dial-stage';
+import { NarrativeStage } from './stages/narrative-stage';
+import { CounterfactualStage } from './stages/counterfactual-stage';
+import { StanceStage } from './stages/stance-stage';
 import { InboxPanel } from './inbox-panel';
 
 export function SystemMonitoring() {
@@ -18,7 +22,7 @@ export function SystemMonitoring() {
       <div className="flex items-center gap-2 px-1">
         <div className="h-px flex-1 bg-border-default" />
         <h2 className="text-[10px] font-semibold uppercase tracking-widest text-text-secondary whitespace-nowrap">
-          System Monitoring
+          Core Pipeline
         </h2>
         <div className="h-px flex-1 bg-border-default" />
       </div>
@@ -45,6 +49,31 @@ export function SystemMonitoring() {
 
         <StageCard stage="observer" active={state.running}>
           <ObserverStage data={stages?.observer ?? null} />
+        </StageCard>
+      </div>
+
+      <div className="flex items-center gap-2 px-1">
+        <div className="h-px flex-1 bg-border-default" />
+        <h2 className="text-[10px] font-semibold uppercase tracking-widest text-text-secondary whitespace-nowrap">
+          Enhancement Layers
+        </h2>
+        <div className="h-px flex-1 bg-border-default" />
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+        <StageCard stage="dial" active={state.running}>
+          <DialStage data={stages?.dial ?? null} />
+        </StageCard>
+
+        <StageCard stage="narrative" active={state.running}>
+          <NarrativeStage data={stages?.narrative ?? null} />
+        </StageCard>
+
+        <StageCard stage="counterfactual" active={state.running}>
+          <CounterfactualStage data={stages?.counterfactual ?? null} />
+        </StageCard>
+
+        <StageCard stage="stance" active={state.running}>
+          <StanceStage data={stages?.stance ?? null} />
         </StageCard>
       </div>
     </section>

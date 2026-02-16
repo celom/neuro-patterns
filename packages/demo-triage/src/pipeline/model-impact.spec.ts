@@ -16,6 +16,9 @@ function makeStageStates(
     memberWeights: Array<{ id: string; output: number; weight: number }>;
     bufferSize: number;
     bufferCapacity: number;
+    dialChannels: Record<string, { tonic: number; phasic: number; effective: number }>;
+    narrativeCoherence: number;
+    stanceAccuracy: number;
   }> = {}
 ): StageStates {
   return {
@@ -50,6 +53,36 @@ function makeStageStates(
       modulationCount: overrides.modulationCount ?? 0,
       reportsCount: 0,
       observationsCount: 0,
+    },
+    dial: {
+      channels: overrides.dialChannels ?? {
+        dopamine: { tonic: 0.5, phasic: 0, effective: 0.5 },
+        norepinephrine: { tonic: 0.4, phasic: 0, effective: 0.4 },
+        acetylcholine: { tonic: 0.5, phasic: 0, effective: 0.5 },
+        serotonin: { tonic: 0.6, phasic: 0, effective: 0.6 },
+      },
+      lastDriveCount: 0,
+      tickCount: 0,
+    },
+    narrative: {
+      episodeCount: 0,
+      totalSalience: 0,
+      coherence: overrides.narrativeCoherence ?? 1,
+      reconstructedAt: null,
+    },
+    counterfactual: {
+      scenarioCount: 0,
+      topContrastiveValue: 0,
+      outcomes: [],
+    },
+    stance: {
+      currentStance: 'intentional',
+      accuracy: overrides.stanceAccuracy ?? 1,
+      belief: 50,
+      beliefConfidence: 0,
+      desire: 50,
+      desireStrength: 0,
+      prediction: 50,
     },
   };
 }
@@ -95,6 +128,32 @@ describe('model-impact', () => {
       const snap = extractSnapshot(stages, 0);
       expect(snap.bufferFillRatio).toBe(0);
     });
+
+    it('extracts dial effective levels', () => {
+      const stages = makeStageStates({
+        dialChannels: {
+          dopamine: { tonic: 0.6, phasic: 0.1, effective: 0.7 },
+          norepinephrine: { tonic: 0.3, phasic: 0, effective: 0.3 },
+          acetylcholine: { tonic: 0.5, phasic: 0, effective: 0.5 },
+          serotonin: { tonic: 0.6, phasic: 0, effective: 0.6 },
+        },
+      });
+      const snap = extractSnapshot(stages, 0);
+      expect(snap.dialEffectiveLevels['dopamine']).toBe(0.7);
+      expect(snap.dialEffectiveLevels['norepinephrine']).toBe(0.3);
+    });
+
+    it('extracts narrative coherence', () => {
+      const stages = makeStageStates({ narrativeCoherence: 0.75 });
+      const snap = extractSnapshot(stages, 0);
+      expect(snap.narrativeCoherence).toBe(0.75);
+    });
+
+    it('extracts stance accuracy', () => {
+      const stages = makeStageStates({ stanceAccuracy: 0.85 });
+      const snap = extractSnapshot(stages, 0);
+      expect(snap.stanceAccuracy).toBe(0.85);
+    });
   });
 
   describe('computeDrifts', () => {
@@ -107,6 +166,9 @@ describe('model-impact', () => {
         avgMagnitude: 0,
         memberWeights: [1, 1, 1],
         bufferFillRatio: 0,
+        dialEffectiveLevels: { dopamine: 0.5, norepinephrine: 0.4, acetylcholine: 0.5, serotonin: 0.6 },
+        narrativeCoherence: 1,
+        stanceAccuracy: 1,
       };
       const drifts = computeDrifts(snap, 10);
 
@@ -115,6 +177,9 @@ describe('model-impact', () => {
       expect(drifts.weightDrift).toBe(0);
       expect(drifts.modulationPressure).toBe(0);
       expect(drifts.magnitudeDrift).toBe(0);
+      expect(drifts.dialDrift).toBeCloseTo(0);
+      expect(drifts.narrativeCoherenceDrift).toBe(0);
+      expect(drifts.stanceDrift).toBe(0);
     });
 
     it('normalizes bias drift: bias=5 -> 0.25', () => {
@@ -126,6 +191,9 @@ describe('model-impact', () => {
         avgMagnitude: 0,
         memberWeights: [1, 1, 1],
         bufferFillRatio: 0,
+        dialEffectiveLevels: {},
+        narrativeCoherence: 1,
+        stanceAccuracy: 1,
       };
       const drifts = computeDrifts(snap, 10);
       expect(drifts.bias).toBeCloseTo(0.25);
@@ -140,6 +208,9 @@ describe('model-impact', () => {
         avgMagnitude: 0,
         memberWeights: [1, 1, 1],
         bufferFillRatio: 0,
+        dialEffectiveLevels: {},
+        narrativeCoherence: 1,
+        stanceAccuracy: 1,
       };
       const drifts = computeDrifts(snap, 10);
       expect(drifts.learningRate).toBeCloseTo(0.5);
@@ -154,6 +225,9 @@ describe('model-impact', () => {
         avgMagnitude: 0,
         memberWeights: [1, 1, 1],
         bufferFillRatio: 0,
+        dialEffectiveLevels: {},
+        narrativeCoherence: 1,
+        stanceAccuracy: 1,
       };
       const drifts = computeDrifts(snap, 10);
       expect(drifts.bias).toBe(1);
@@ -168,6 +242,9 @@ describe('model-impact', () => {
         avgMagnitude: 0,
         memberWeights: [0.8, 1.2, 1.0],
         bufferFillRatio: 0,
+        dialEffectiveLevels: {},
+        narrativeCoherence: 1,
+        stanceAccuracy: 1,
       };
       const drifts = computeDrifts(snap, 10);
       // avg(|0.8-1| + |1.2-1| + |1-1|) = avg(0.2 + 0.2 + 0) = 0.133...
@@ -183,6 +260,9 @@ describe('model-impact', () => {
         avgMagnitude: 0,
         memberWeights: [],
         bufferFillRatio: 0,
+        dialEffectiveLevels: {},
+        narrativeCoherence: 1,
+        stanceAccuracy: 1,
       };
       const drifts = computeDrifts(snap, 10);
       expect(drifts.weightDrift).toBe(0);
@@ -197,9 +277,65 @@ describe('model-impact', () => {
         avgMagnitude: 0,
         memberWeights: [1, 1, 1],
         bufferFillRatio: 0,
+        dialEffectiveLevels: {},
+        narrativeCoherence: 1,
+        stanceAccuracy: 1,
       };
       const drifts = computeDrifts(snap, 0);
       expect(drifts.modulationPressure).toBe(0);
+    });
+
+    it('computes dial drift from deviation from defaults', () => {
+      const snap: ModelSnapshot = {
+        tick: 0,
+        predictorBias: 0,
+        learningRate: 0.05,
+        modulationCount: 0,
+        avgMagnitude: 0,
+        memberWeights: [1, 1, 1],
+        bufferFillRatio: 0,
+        dialEffectiveLevels: { dopamine: 0.8, norepinephrine: 0.4, acetylcholine: 0.5, serotonin: 0.6 },
+        narrativeCoherence: 1,
+        stanceAccuracy: 1,
+      };
+      const drifts = computeDrifts(snap, 10);
+      // Only DA deviates by 0.3, avg = 0.3/4 = 0.075, * 2 = 0.15
+      expect(drifts.dialDrift).toBeGreaterThan(0);
+      expect(drifts.dialDrift).toBeLessThan(1);
+    });
+
+    it('computes narrative coherence drift', () => {
+      const snap: ModelSnapshot = {
+        tick: 0,
+        predictorBias: 0,
+        learningRate: 0.05,
+        modulationCount: 0,
+        avgMagnitude: 0,
+        memberWeights: [1, 1, 1],
+        bufferFillRatio: 0,
+        dialEffectiveLevels: {},
+        narrativeCoherence: 0.7,
+        stanceAccuracy: 1,
+      };
+      const drifts = computeDrifts(snap, 10);
+      expect(drifts.narrativeCoherenceDrift).toBeCloseTo(0.3);
+    });
+
+    it('computes stance drift', () => {
+      const snap: ModelSnapshot = {
+        tick: 0,
+        predictorBias: 0,
+        learningRate: 0.05,
+        modulationCount: 0,
+        avgMagnitude: 0,
+        memberWeights: [1, 1, 1],
+        bufferFillRatio: 0,
+        dialEffectiveLevels: {},
+        narrativeCoherence: 1,
+        stanceAccuracy: 0.6,
+      };
+      const drifts = computeDrifts(snap, 10);
+      expect(drifts.stanceDrift).toBeCloseTo(0.4);
     });
   });
 
@@ -211,6 +347,9 @@ describe('model-impact', () => {
         weightDrift: 0,
         modulationPressure: 0,
         magnitudeDrift: 0,
+        dialDrift: 0,
+        narrativeCoherenceDrift: 0,
+        stanceDrift: 0,
       };
       const score = computeComposite(
         drifts,
@@ -227,6 +366,9 @@ describe('model-impact', () => {
         weightDrift: 1,
         modulationPressure: 1,
         magnitudeDrift: 1,
+        dialDrift: 1,
+        narrativeCoherenceDrift: 1,
+        stanceDrift: 1,
       };
       const score = computeComposite(
         drifts,
@@ -243,6 +385,9 @@ describe('model-impact', () => {
         weightDrift: 2,
         modulationPressure: 2,
         magnitudeDrift: 2,
+        dialDrift: 2,
+        narrativeCoherenceDrift: 2,
+        stanceDrift: 2,
       };
       const score = computeComposite(
         drifts,
@@ -259,6 +404,9 @@ describe('model-impact', () => {
         weightDrift: 0,
         modulationPressure: 0,
         magnitudeDrift: 0,
+        dialDrift: 0,
+        narrativeCoherenceDrift: 0,
+        stanceDrift: 0,
       };
       const weightOnly = {
         bias: 0,
@@ -266,6 +414,9 @@ describe('model-impact', () => {
         weightDrift: 1,
         modulationPressure: 0,
         magnitudeDrift: 0,
+        dialDrift: 0,
+        narrativeCoherenceDrift: 0,
+        stanceDrift: 0,
       };
       const fb = { engagedCount: 0, dismissedCount: 0 };
       const biasScore = computeComposite(biasOnly, fb, 10);
@@ -280,6 +431,9 @@ describe('model-impact', () => {
       expect(INITIAL_MODEL_IMPACT.compositeScore).toBe(0);
       expect(INITIAL_MODEL_IMPACT.drifts.bias).toBe(0);
       expect(INITIAL_MODEL_IMPACT.drifts.learningRate).toBe(0);
+      expect(INITIAL_MODEL_IMPACT.drifts.dialDrift).toBe(0);
+      expect(INITIAL_MODEL_IMPACT.drifts.narrativeCoherenceDrift).toBe(0);
+      expect(INITIAL_MODEL_IMPACT.drifts.stanceDrift).toBe(0);
     });
   });
 });

@@ -172,6 +172,36 @@ describe('pipelineReducer', () => {
           reportsCount: 0,
           observationsCount: 0,
         },
+        dial: {
+          channels: {
+            dopamine: { tonic: 0.5, phasic: 0, effective: 0.5 },
+            norepinephrine: { tonic: 0.4, phasic: 0, effective: 0.4 },
+            acetylcholine: { tonic: 0.5, phasic: 0, effective: 0.5 },
+            serotonin: { tonic: 0.6, phasic: 0, effective: 0.6 },
+          },
+          lastDriveCount: 0,
+          tickCount: 0,
+        },
+        narrative: {
+          episodeCount: 0,
+          totalSalience: 0,
+          coherence: 1,
+          reconstructedAt: null,
+        },
+        counterfactual: {
+          scenarioCount: 0,
+          topContrastiveValue: 0,
+          outcomes: [],
+        },
+        stance: {
+          currentStance: 'intentional',
+          accuracy: 1,
+          belief: 50,
+          beliefConfidence: 0,
+          desire: 50,
+          desireStrength: 0,
+          prediction: 50,
+        },
       };
     }
 

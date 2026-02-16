@@ -7,6 +7,10 @@ const STAGE_COLORS: Record<string, string> = {
   memory: 'border-stage-memory/50 bg-stage-memory/5',
   predictor: 'border-stage-predictor/50 bg-stage-predictor/5',
   observer: 'border-stage-observer/50 bg-stage-observer/5',
+  dial: 'border-stage-dial/50 bg-stage-dial/5',
+  narrative: 'border-stage-narrative/50 bg-stage-narrative/5',
+  counterfactual: 'border-stage-counterfactual/50 bg-stage-counterfactual/5',
+  stance: 'border-stage-stance/50 bg-stage-stance/5',
 };
 
 const STAGE_LABELS: Record<string, string> = {
@@ -16,6 +20,10 @@ const STAGE_LABELS: Record<string, string> = {
   memory: 'Memory Consolidation',
   predictor: 'Predictive Loop',
   observer: 'Observer',
+  dial: 'Neuromodulatory Dial',
+  narrative: 'Narrative Self',
+  counterfactual: 'Counterfactual Engine',
+  stance: 'Intentional Stance',
 };
 
 const STAGE_DOT_COLORS: Record<string, string> = {
@@ -25,6 +33,10 @@ const STAGE_DOT_COLORS: Record<string, string> = {
   memory: 'bg-stage-memory',
   predictor: 'bg-stage-predictor',
   observer: 'bg-stage-observer',
+  dial: 'bg-stage-dial',
+  narrative: 'bg-stage-narrative',
+  counterfactual: 'bg-stage-counterfactual',
+  stance: 'bg-stage-stance',
 };
 
 interface StageCardProps {

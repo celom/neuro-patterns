@@ -7,6 +7,10 @@
   --color-stage-memory: oklch(0.685 0.169 237.323);
   --color-stage-predictor: oklch(0.606 0.25 292.717);
   --color-stage-observer: oklch(0.645 0.246 16.439);
+  --color-stage-dial: oklch(0.65 0.20 340);
+  --color-stage-narrative: oklch(0.62 0.18 200);
+  --color-stage-counterfactual: oklch(0.68 0.20 120);
+  --color-stage-stance: oklch(0.60 0.22 30);
 
   --color-bg-primary: oklch(0.145 0.014 285.823);
   --color-bg-secondary: oklch(0.21 0.017 285.885);
