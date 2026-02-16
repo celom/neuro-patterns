@@ -135,4 +135,78 @@ describe('createTriagePipeline', () => {
     expect(states.memory.bufferSize).toBeGreaterThan(0);
     expect(states.memory.bufferSize).toBeLessThanOrEqual(50);
   });
+
+  it('feedback loop: dismissing high-priority items modulates predictor learning rate', () => {
+    const pipeline = createTriagePipeline();
+
+    // Process several high-priority events
+    const events: NotificationEvent[] = [];
+    for (let i = 0; i < 5; i++) {
+      const evt = makeEvent({
+        channel: 'system',
+        rawUrgency: 'critical',
+        title: 'Critical server error down',
+        body: 'Production outage detected.',
+      });
+      pipeline.process(evt);
+      events.push(evt);
+    }
+
+    const statesBefore = pipeline.getStageStates();
+    const lrBefore = statesBefore.predictor.learningRate;
+
+    // User dismisses all high-priority items — pipeline was wrong to prioritize
+    for (const evt of events) {
+      pipeline.feedbackDismiss(evt.id);
+    }
+
+    // Process more events to trigger observe() which fires modulation
+    for (let i = 0; i < 5; i++) {
+      pipeline.process(makeEvent({ channel: 'system', rawUrgency: 'critical' }));
+    }
+
+    const statesAfter = pipeline.getStageStates();
+
+    // Learning rate should have been dampened by modulation
+    expect(statesAfter.predictor.learningRate).toBeLessThan(lrBefore);
+    // Modulation count should be non-zero
+    expect(statesAfter.observer.modulationCount).toBeGreaterThan(0);
+  });
+
+  it('feedback loop: engaging low-priority items triggers modulation', () => {
+    const pipeline = createTriagePipeline();
+
+    // Process low-priority events
+    const events: NotificationEvent[] = [];
+    for (let i = 0; i < 5; i++) {
+      const evt = makeEvent({
+        channel: 'email',
+        rawUrgency: 'noise',
+        title: 'Newsletter',
+        body: 'Weekly digest',
+      });
+      pipeline.process(evt);
+      events.push(evt);
+    }
+
+    const modulationBefore = pipeline.getStageStates().observer.modulationCount;
+
+    // User engages with them — pipeline was wrong to deprioritize
+    for (const evt of events) {
+      pipeline.feedbackEngage(evt.id);
+    }
+
+    // Process more events so observe() fires — use high-priority to create
+    // a clear divergence between the feedback observations (100) and the
+    // new self-reports (high scores), keeping the observer active.
+    for (let i = 0; i < 10; i++) {
+      pipeline.process(
+        makeEvent({ channel: 'system', rawUrgency: 'critical', title: 'Error down' })
+      );
+    }
+
+    const states = pipeline.getStageStates();
+    // Modulation should have fired (feedback divergence detected)
+    expect(states.observer.modulationCount).toBeGreaterThan(modulationBefore);
+  });
 });

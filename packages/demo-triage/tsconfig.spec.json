@@ -13,7 +13,10 @@
     ],
     "jsx": "react-jsx",
     "module": "esnext",
-    "moduleResolution": "bundler"
+    "moduleResolution": "bundler",
+    "paths": {
+      "@neuro-patterns/neuro-patterns": ["../neuro-patterns/src/index.ts"]
+    }
   },
   "include": [
     "vite.config.ts",

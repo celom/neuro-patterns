@@ -136,7 +136,8 @@ function createRecencyBias(
 // ---------------------------------------------------------------------------
 
 function createPriorityPredictor(): PredictiveLayer<number> & {
-  getState(): { bias: number; lastPrediction: number; lastError: number };
+  getState(): { bias: number; lastPrediction: number; lastError: number; learningRate: number };
+  setLearningRate(lr: number): void;
 } {
   const state = { bias: 0, learningRate: 0.05, lastPrediction: 0, lastError: 0 };
 
@@ -157,7 +158,11 @@ function createPriorityPredictor(): PredictiveLayer<number> & {
         bias: state.bias,
         lastPrediction: state.lastPrediction,
         lastError: state.lastError,
+        learningRate: state.learningRate,
       };
+    },
+    setLearningRate(lr: number) {
+      state.learningRate = Math.max(0.001, Math.min(0.5, lr));
     },
   };
 }
@@ -194,12 +199,14 @@ export interface PredictorStageState {
   actual: number;
   error: number;
   bias: number;
+  learningRate: number;
 }
 
 export interface ObserverStageState {
   divergenceCount: number;
   avgMagnitude: number;
   lastModulation: number | null;
+  modulationCount: number;
   reportsCount: number;
   observationsCount: number;
 }
@@ -226,18 +233,43 @@ export interface TriagePipeline {
 }
 
 export function createTriagePipeline(): TriagePipeline {
+  // --- Modulatable member weights ---
+  // Observer-driven modulation adjusts these to re-weight the repertoire
+  // and pandemonium based on user feedback divergences.
+  const memberWeightMultipliers = new Map<string, number>([
+    ['channel-heuristic', 1.0],
+    ['keyword-scanner', 1.0],
+    ['recency-bias', 1.0],
+  ]);
+
+  function withModulatedWeight(
+    member: RepertoireMember<NotificationEvent, number>
+  ): RepertoireMember<NotificationEvent, number> {
+    return {
+      id: member.id,
+      contribute(input: NotificationEvent): Contribution<number> {
+        const c = member.contribute(input);
+        const mult = memberWeightMultipliers.get(member.id) ?? 1.0;
+        return { ...c, weight: c.weight * mult };
+      },
+    };
+  }
+
   // --- Stage 1: Adaptive Repertoire ---
-  const members = [
+  const baseMembers = [
     createChannelHeuristic(),
     createKeywordScanner(),
     createRecencyBias(),
   ];
+  const members = baseMembers.map(withModulatedWeight);
   const repertoire: Repertoire<NotificationEvent, number> = createRepertoire({
     members,
     aggregator: weightedAverageCrossCheck(),
   });
 
   // --- Stage 2: Pandemonium Engine ---
+  // Demons use modulated members — weight multipliers flow through
+  // memberAsDemon as bid strength.
   const demons = members.map(memberAsDemon);
   const pandemonium: Pandemonium<NotificationEvent, number> = createPandemonium(
     demons,
@@ -276,6 +308,34 @@ export function createTriagePipeline(): TriagePipeline {
   const observer: Observer<number> = createObserver<number>({
     strategy: confidenceWeightedDivergence(100),
     modulationThreshold: 10,
+  });
+
+  let modulationCount = 0;
+
+  // --- Wire modulation targets (closes the feedback loop) ---
+
+  // Predictor modulation: dampen learning rate when divergence is high.
+  // Proven pattern from composition.spec.ts — prevents oscillation.
+  observer.registerModulationTarget('predictor', {
+    onModulation() {
+      const lr = predictor.getState().learningRate;
+      predictor.setLearningRate(lr * 0.85);
+      modulationCount++;
+    },
+  });
+
+  // Repertoire modulation: nudge member weights toward equality when
+  // divergence is high (increase diversity). When the system is
+  // miscalibrated, equalizing weights prevents any one member from
+  // dominating with a wrong heuristic.
+  observer.registerModulationTarget('repertoire', {
+    onModulation() {
+      for (const [id, weight] of memberWeightMultipliers) {
+        const nudged = weight + (1.0 - weight) * 0.1;
+        memberWeightMultipliers.set(id, nudged);
+      }
+      modulationCount++;
+    },
   });
 
   // --- Wire GW subscribers ---
@@ -325,11 +385,13 @@ export function createTriagePipeline(): TriagePipeline {
     actual: 0,
     error: 0,
     bias: 0,
+    learningRate: 0.05,
   };
   let lastObserverState: ObserverStageState = {
     divergenceCount: 0,
     avgMagnitude: 0,
     lastModulation: null,
+    modulationCount: 0,
     reportsCount: 0,
     observationsCount: 0,
   };
@@ -418,7 +480,7 @@ export function createTriagePipeline(): TriagePipeline {
     lastMemoryState = {
       bufferSize: buffer.size,
       bufferCapacity: buffer.capacity,
-      recentTraces: traces.slice(-5).map((t) => t.content),
+      recentTraces: traces.slice(-5).map((t: { content: number }) => t.content),
       lastReplaySize: 0,
     };
 
@@ -439,6 +501,7 @@ export function createTriagePipeline(): TriagePipeline {
       actual: priorityScore,
       error: predState.lastError,
       bias: predState.bias,
+      learningRate: predState.learningRate,
     };
 
     trace.push({
@@ -469,7 +532,7 @@ export function createTriagePipeline(): TriagePipeline {
 
     const avgMag =
       divergences.length > 0
-        ? divergences.reduce((sum, d) => sum + d.magnitude, 0) /
+        ? divergences.reduce((sum: number, d: { magnitude: number }) => sum + d.magnitude, 0) /
           divergences.length
         : 0;
 
@@ -477,6 +540,7 @@ export function createTriagePipeline(): TriagePipeline {
       divergenceCount: divergences.length,
       avgMagnitude: avgMag,
       lastModulation: divergences.length > 0 ? divergences[0].magnitude : null,
+      modulationCount,
       reportsCount: observer.reports().length,
       observationsCount: observer.observations().length,
     };
@@ -522,12 +586,23 @@ export function createTriagePipeline(): TriagePipeline {
     const outcome = eventOutcomes.get(eventId);
     if (!outcome) return;
 
-    // User engaged → system was right if it scored high, wrong if low
-    const quality = outcome.score >= 45 ? 1.0 : 0.3;
+    const ts = observerTimestamp++;
+
+    // Self-report: the pipeline's priority assessment for this event
+    observer.collectReport({
+      content: outcome.score,
+      source: 'pipeline-feedback',
+      timestamp: ts,
+      confidence: outcome.confidence,
+    });
+
+    // Observation: user engagement implies the item was actually valuable.
+    // Map to 0-100 scale: engaged high-priority = correct (100),
+    // engaged low-priority = system underestimated (100 — user found it valuable).
     observer.collectObservation({
-      content: quality * 100,
+      content: 100,
       probe: 'user-feedback-engage',
-      timestamp: observerTimestamp++,
+      timestamp: ts,
     });
   }
 
@@ -535,12 +610,23 @@ export function createTriagePipeline(): TriagePipeline {
     const outcome = eventOutcomes.get(eventId);
     if (!outcome) return;
 
-    // User dismissed → system was right if it scored low, wrong if high
-    const quality = outcome.score < 45 ? 1.0 : 0.3;
+    const ts = observerTimestamp++;
+
+    // Self-report: the pipeline's priority assessment for this event
+    observer.collectReport({
+      content: outcome.score,
+      source: 'pipeline-feedback',
+      timestamp: ts,
+      confidence: outcome.confidence,
+    });
+
+    // Observation: user dismissal implies the item was not valuable.
+    // 0 = user found no value — divergence from a high self-report
+    // drives modulation.
     observer.collectObservation({
-      content: quality * 100,
+      content: 0,
       probe: 'user-feedback-dismiss',
-      timestamp: observerTimestamp++,
+      timestamp: ts,
     });
   }
 

@@ -39,9 +39,9 @@ export function ObserverStage({ data }: Props) {
         <span>Obs: {data.observationsCount}</span>
       </div>
 
-      {data.lastModulation !== null && (
+      {data.modulationCount > 0 && (
         <div className="text-[10px] text-stage-observer font-medium">
-          Modulation: {data.lastModulation.toFixed(2)}
+          Modulations: {data.modulationCount}
         </div>
       )}
     </div>

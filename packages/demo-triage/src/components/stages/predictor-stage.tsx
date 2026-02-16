@@ -40,8 +40,9 @@ export function PredictorStage({ data }: Props) {
         </div>
       </div>
 
-      <div className="text-[10px] text-text-secondary pt-1 border-t border-border-default">
-        Bias: {data.bias.toFixed(3)}
+      <div className="flex justify-between text-[10px] text-text-secondary pt-1 border-t border-border-default">
+        <span>Bias: {data.bias.toFixed(3)}</span>
+        <span>LR: {data.learningRate.toFixed(4)}</span>
       </div>
     </div>
   );
