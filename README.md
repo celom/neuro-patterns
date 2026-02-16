@@ -4,7 +4,7 @@ A TypeScript library that catalogs design patterns for cognitive and neural arch
 
 ## What this is
 
-The Gang of Four gave software engineers a shared vocabulary for recurring object-oriented designs. Decades later, cognitive science, neuroscience, and AI have accumulated their own recurring architectural solutions -- predictive hierarchies, competitive selection, global information broadcast, memory replay, metacognitive monitoring, population coding -- but they lack the same rigorous, cataloged treatment.
+The Gang of Four gave software engineers a shared vocabulary for recurring object-oriented designs. Decades later, cognitive science, neuroscience, and AI have accumulated their own recurring architectural solutions -- predictive hierarchies, competitive selection, global information broadcast, memory replay, metacognitive monitoring, population coding, neuromodulation, narrative identity, counterfactual reasoning, intentional interpretation -- but they lack the same rigorous, cataloged treatment.
 
 **Neuro Patterns** fills that gap. Each pattern is documented as a first-class TypeScript interface with clear intent, structure, trade-offs, and composability -- and each one maps to identifiable brain circuits with citations.
 
@@ -58,9 +58,41 @@ A diverse population of cooperative members each contribute a weighted output. A
 
 **Real-world uses:** Population coding in V1 (Pouget et al. 2000), motor cortex population vectors (Georgopoulos et al. 1986), Random Forests (Breiman 2001), error-correcting codes (Shannon/Hamming), Byzantine fault tolerance.
 
+### Neuromodulatory Dial
+
+Four-channel gain modulation (dopamine, norepinephrine, acetylcholine, serotonin) that reconfigures the operating parameters of all other patterns without carrying specific content. Each channel has tonic (slow baseline) and phasic (fast transient) dynamics, cross-channel interaction rules, and homeostatic drift toward set-points.
+
+**Think of it like:** The lighting and temperature controls in a concert hall. They don't play music themselves, but they change how the music sounds and feels. Turn up the "urgency" dial (norepinephrine) and every performer plays more precisely; turn up the "reward" dial (dopamine) and the selection of who gets to solo becomes sharper.
+
+**Real-world uses:** Dopamine reward prediction error (Schultz, Dayan & Montague 1997), LC-NE adaptive gain theory (Aston-Jones & Cohen 2005), cholinergic cortical plasticity (Hasselmo 2006), serotonergic temporal discounting (Miyazaki et al. 2014).
+
+### Narrative Self Aggregator
+
+Consumes memory traces, segments them into episodes at temporal or salience boundaries, and applies mechanical editorial strategies (recency weighting, coherence maximization) to produce revisable narrative trajectories. Multiple NarrativeSelves can operate on the same trace stream with different strategies -- Dennett's Multiple Drafts model realized as a software pattern.
+
+**Think of it like:** A film editor working with raw footage. The same rushes can be cut into a thriller or a comedy depending on the editorial strategy -- which scenes to emphasize, which to cut, how to order them. The "self" is not in the footage but in the editorial perspective.
+
+**Real-world uses:** Hippocampal event segmentation (Baldassano et al. 2017), Default Mode Network narrative construction (Hassabis & Maguire 2007), schema-consistent reconstruction (Bartlett 1932), event sourcing in software architecture, Dennett's Multiple Drafts model (1991).
+
+### Repertoire of Counterfactuals
+
+Enables decoupled modal reasoning: generates hypothetical scenarios via interventions (Pearl's do-operator), simulates their consequences without updating the world model, and ranks outcomes by contrastive value. The key invariant is decoupling -- the simulator calls predict() but never update(), so imagined outcomes cannot contaminate consolidated knowledge.
+
+**Think of it like:** A chess player who imagines moving a piece, traces the consequences three moves ahead, then puts the piece back without disturbing the board. The board (world model) is unchanged, but the player now knows which moves lead to trouble.
+
+**Real-world uses:** Pearl's causal inference (2009), model-based reinforcement learning (Daw et al. 2005), Monte Carlo tree search (Coulom 2006), hippocampal preplay (Dragoi & Tonegawa 2011), counterfactual explanations in XAI (Wachter et al. 2017).
+
+### Intentional Stance Adapter
+
+Wraps any subsystem and attributes beliefs, desires, and intentions to it from observed behavior, enabling prediction via the rationality assumption. When predictions fail, the adapter mechanically demotes through Dennett's stance hierarchy (intentional → design → physical). Purely observational -- the adapter has no side effects on the wrapped system.
+
+**Think of it like:** A wildlife biologist watching a crow and saying "it *wants* the food and *believes* the stick can reach it." The biologist doesn't claim the crow has a philosophy degree -- but the belief-desire framework predicts the crow's next move better than describing its neurons. If the framework stops working, the biologist falls back to describing the crow's mechanisms.
+
+**Real-world uses:** Dennett's intentional stance (1987), Theory of Mind in social neuroscience (Saxe & Kanwisher 2003), BDI agent architecture (Bratman 1987; Rao & Georgeff 1995), multi-agent modeling with interactive POMDPs (Gmytrasiewicz & Doshi 2005).
+
 ## Composition
 
-The patterns compose. This is not an accident -- it's a design principle. Every pattern specifies how it wires to the others, and the library validates these compositions with integration tests.
+The patterns compose. This is not an accident -- it's a design principle. Every pattern specifies how it wires to the others, and the library validates these compositions with integration tests (21 composition seams tested).
 
 A full pipeline might look like:
 
@@ -70,7 +102,7 @@ Adaptive Repertoire  →  Pandemonium Engine  →  Global Workspace  →  Memory
    population)              contender)             all modules)           over time)               model)
 ```
 
-With the **Heterophenomenological Observer** monitoring any subsystem for self-report / observation divergence and feeding modulation signals back to adjust parameters.
+With the **Neuromodulatory Dial** adjusting operating parameters across all patterns, the **Narrative Self Aggregator** constructing revisable identity from memory traces, the **Repertoire of Counterfactuals** exploring hypothetical alternatives through decoupled simulation, the **Intentional Stance Adapter** attributing beliefs and desires to any subsystem, and the **Heterophenomenological Observer** monitoring everything for self-report / observation divergence.
 
 Validated composition seams include:
 
@@ -80,6 +112,18 @@ Validated composition seams include:
 - **Nursery → Arena:** Repertoire members graduate into Pandemonium demons via `memberAsDemon()`
 - **Observer → Any subsystem:** Divergence detection and modulation feedback compose with all patterns
 - **Temporal decoupling:** Early broadcasts influence later learning through memory replay
+- **Dial → All patterns:** Gain functions bridge modulatory channels to pattern parameters (DA→temperature, NE→precision, ACh→learning rate, 5-HT→temporal window)
+- **Memory → Narrative:** Consolidation buffer traces feed into narrative segmentation and editorial reconstruction
+- **Narrative → Observer:** Coherence scores become self-reports for confabulation detection
+- **Narrative → Consolidation:** Narrative reconstruction triggered during offline replay
+- **Predictive Loop → Counterfactuals:** Trained layers serve as decoupled simulators (predict without update)
+- **Counterfactuals → Memory:** High-contrastive outcomes become high-priority traces for consolidation
+- **Narrative → Counterfactuals:** Episode boundaries serve as branch points for hypothetical scenarios
+- **Observer → Counterfactuals:** Divergence magnitudes drive error-based scenario generation
+- **Dial → Counterfactuals:** DA modulates exploration breadth for scenario generation
+- **Intentional Stance → Observer:** Prediction accuracy as self-report for divergence detection
+- **Intentional Stance + Counterfactuals:** Adapter interprets simulated (counterfactual) behavior
+- **Intentional Stance wraps Pandemonium:** BehaviorTap observes competition outcomes without side effects
 
 ## Pattern format
 
@@ -113,7 +157,7 @@ bun install
 # build
 bunx nx build neuro-patterns
 
-# test (90 tests across 7 spec files + composition tests)
+# test (209 tests across 11 spec files + composition tests)
 bunx nx test neuro-patterns
 
 # lint & typecheck
@@ -135,6 +179,10 @@ neuro-patterns/
           memory-consolidation.ts     # Pattern #4
           heterophenomenological-observer.ts  # Pattern #5
           adaptive-repertoire.ts      # Pattern #6
+          neuromodulatory-dial.ts     # Pattern #7
+          narrative-self.ts           # Pattern #8
+          counterfactual-engine.ts    # Pattern #9
+          intentional-stance.ts       # Pattern #10
           composition.spec.ts         # cross-pattern integration tests
   nx.json                     # Nx workspace config
   package.json                # root workspace
