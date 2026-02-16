@@ -9,15 +9,20 @@ import { PredictorStage } from './stages/predictor-stage';
 import { ObserverStage } from './stages/observer-stage';
 import { InboxPanel } from './inbox-panel';
 
-export function PipelineView() {
+export function SystemMonitoring() {
   const { state } = usePipeline();
   const stages = state.stageStates;
 
   return (
-    <div className="flex gap-3 p-4 overflow-x-auto flex-1 min-h-0">
-      <EventStream />
-
-      <div className="flex gap-3 items-start">
+    <section className="flex flex-col gap-3 px-4 pt-4">
+      <div className="flex items-center gap-2 px-1">
+        <div className="h-px flex-1 bg-border-default" />
+        <h2 className="text-[10px] font-semibold uppercase tracking-widest text-text-secondary whitespace-nowrap">
+          System Monitoring
+        </h2>
+        <div className="h-px flex-1 bg-border-default" />
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
         <StageCard stage="repertoire" active={state.running}>
           <RepertoireStage data={stages?.repertoire ?? null} />
         </StageCard>
@@ -42,8 +47,17 @@ export function PipelineView() {
           <ObserverStage data={stages?.observer ?? null} />
         </StageCard>
       </div>
+    </section>
+  );
+}
 
-      <InboxPanel />
+export function PipelineView() {
+  return (
+    <div className="flex-1 min-h-0 overflow-auto px-4 pb-4 pt-3">
+      <div className="grid grid-cols-1 md:grid-cols-[1fr_2fr] gap-3 h-full">
+        <EventStream />
+        <InboxPanel />
+      </div>
     </div>
   );
 }

@@ -19,30 +19,38 @@ interface NotificationCardProps {
   item: TriagedNotification;
   onEngage: (id: string) => void;
   onDismiss: (id: string) => void;
+  onHoverStart?: () => void;
+  onHoverEnd?: () => void;
 }
 
 export function NotificationCard({
   item,
   onEngage,
   onDismiss,
+  onHoverStart,
+  onHoverEnd,
 }: NotificationCardProps) {
   const badge = CHANNEL_BADGE[item.event.channel];
   const barColor = ACTION_COLOR[item.action] ?? 'bg-gray-500';
 
   return (
-    <div className="flex flex-col gap-1.5 p-2 rounded-md bg-bg-primary/50 text-xs">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
+    <div
+      className="flex flex-col gap-1.5 p-2 rounded-md bg-bg-primary/50 text-xs"
+      onMouseEnter={onHoverStart}
+      onMouseLeave={onHoverEnd}
+    >
+      <div className="flex items-start justify-between gap-2 min-w-0">
+        <div className="flex items-start gap-1.5 min-w-0 flex-1">
           <span
-            className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${badge.color}`}
+            className={`px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0 ${badge.color}`}
           >
             {badge.label}
           </span>
-          <span className="font-medium truncate max-w-[120px]">
+          <span className="font-medium break-words min-w-0">
             {item.event.title}
           </span>
         </div>
-        <span className="text-[10px] text-text-secondary uppercase font-semibold">
+        <span className="text-[10px] text-text-secondary uppercase font-semibold shrink-0">
           {item.action}
         </span>
       </div>

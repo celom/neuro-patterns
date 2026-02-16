@@ -40,7 +40,7 @@ export function StageCard({ stage, active, children }: StageCardProps) {
 
   return (
     <div
-      className={`rounded-lg border p-3 min-w-[180px] flex flex-col gap-2 transition-all duration-200 ${colorClass} ${
+      className={`rounded-lg border p-3 flex flex-col gap-2 transition-all duration-200 min-w-0 ${colorClass} ${
         active ? 'animate-[pulse-stage_0.6s_ease-in-out]' : ''
       }`}
     >

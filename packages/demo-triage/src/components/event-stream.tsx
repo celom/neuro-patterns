@@ -13,7 +13,7 @@ export function EventStream() {
   const { state } = usePipeline();
 
   return (
-    <div className="w-[200px] flex-shrink-0 flex flex-col gap-1 overflow-y-auto rounded-lg border border-border-default bg-bg-card p-3">
+    <div className="flex flex-col gap-1 overflow-y-auto rounded-lg border border-border-default bg-bg-card p-3 min-w-0">
       <h3 className="text-xs font-semibold uppercase tracking-wider text-text-secondary mb-1">
         Incoming Events
       </h3>
@@ -29,17 +29,17 @@ export function EventStream() {
             key={evt.id}
             className="flex flex-col gap-0.5 p-1.5 rounded bg-bg-primary/50 text-xs"
           >
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 min-w-0">
               <span
-                className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${badge.color}`}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0 ${badge.color}`}
               >
                 {badge.label}
               </span>
-              <span className="text-text-secondary truncate text-[10px]">
+              <span className="text-text-secondary text-[10px] break-words min-w-0">
                 {evt.sender}
               </span>
             </div>
-            <span className="truncate text-text-primary font-medium">
+            <span className="text-text-primary font-medium break-words">
               {evt.title}
             </span>
           </div>

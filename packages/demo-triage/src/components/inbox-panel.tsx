@@ -1,9 +1,10 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { usePipeline } from '../pipeline/use-pipeline';
 import { NotificationCard } from './notification-card';
 
 export function InboxPanel() {
   const { state, dispatch, pipeline } = usePipeline();
+  const wasRunningRef = useRef(false);
 
   const handleEngage = useCallback(
     (eventId: string) => {
@@ -21,6 +22,20 @@ export function InboxPanel() {
     [pipeline, dispatch]
   );
 
+  const handleHoverStart = useCallback(() => {
+    if (state.running) {
+      wasRunningRef.current = true;
+      dispatch({ type: 'TOGGLE_RUNNING' });
+    }
+  }, [state.running, dispatch]);
+
+  const handleHoverEnd = useCallback(() => {
+    if (wasRunningRef.current) {
+      wasRunningRef.current = false;
+      dispatch({ type: 'TOGGLE_RUNNING' });
+    }
+  }, [dispatch]);
+
   const alerts = state.triaged.filter((t) => t.action === 'alert');
   const queued = state.triaged.filter((t) => t.action === 'queue');
   const archived = state.triaged.filter(
@@ -28,7 +43,7 @@ export function InboxPanel() {
   );
 
   return (
-    <div className="w-[240px] flex-shrink-0 flex flex-col gap-2 overflow-y-auto rounded-lg border border-border-default bg-bg-card p-3">
+    <div className="flex flex-col gap-2 overflow-y-auto rounded-lg border border-border-default bg-bg-card p-3 min-w-0">
       <h3 className="text-xs font-semibold uppercase tracking-wider text-text-secondary mb-1">
         Triaged Inbox
       </h3>
@@ -47,6 +62,8 @@ export function InboxPanel() {
               item={item}
               onEngage={handleEngage}
               onDismiss={handleDismiss}
+              onHoverStart={handleHoverStart}
+              onHoverEnd={handleHoverEnd}
             />
           ))}
         </Section>
@@ -60,6 +77,8 @@ export function InboxPanel() {
               item={item}
               onEngage={handleEngage}
               onDismiss={handleDismiss}
+              onHoverStart={handleHoverStart}
+              onHoverEnd={handleHoverEnd}
             />
           ))}
         </Section>
@@ -77,6 +96,8 @@ export function InboxPanel() {
               item={item}
               onEngage={handleEngage}
               onDismiss={handleDismiss}
+              onHoverStart={handleHoverStart}
+              onHoverEnd={handleHoverEnd}
             />
           ))}
         </Section>

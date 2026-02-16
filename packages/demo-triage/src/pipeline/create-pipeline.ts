@@ -178,7 +178,7 @@ export interface RepertoireStageState {
 }
 
 export interface PandemoniumStageState {
-  bids: Array<{ output: number; strength: number }>;
+  bids: Array<{ label: string; output: number; strength: number }>;
   winnerOutput: number | null;
 }
 
@@ -271,6 +271,7 @@ export function createTriagePipeline(): TriagePipeline {
   // Demons use modulated members — weight multipliers flow through
   // memberAsDemon as bid strength.
   const demons = members.map(memberAsDemon);
+  const demonLabels = members.map((m) => m.id);
   const pandemonium: Pandemonium<NotificationEvent, number> = createPandemonium(
     demons,
     topK(3)
@@ -433,8 +434,20 @@ export function createTriagePipeline(): TriagePipeline {
     // --- Stage 2: Pandemonium competition ---
     const bids: Bid<number>[] = pandemonium.compete(event);
 
+    // Recover labels: get raw (unsorted) bids from each demon, match by output+strength
+    const rawBids = demons.map((d, i) => ({
+      ...d.evaluate(event),
+      label: demonLabels[i],
+    }));
+    const labelledBids = bids.map((b) => {
+      const match = rawBids.find(
+        (r) => r.output === b.output && r.strength === b.strength
+      );
+      return { label: match?.label ?? '?', output: b.output, strength: b.strength };
+    });
+
     lastPandemoniumState = {
-      bids: bids.map((b) => ({ output: b.output, strength: b.strength })),
+      bids: labelledBids,
       winnerOutput: bids.length > 0 ? bids[0].output : null,
     };
 

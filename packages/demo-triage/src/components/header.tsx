@@ -4,7 +4,7 @@ export function Header() {
   const { state, dispatch } = usePipeline();
 
   return (
-    <header className="flex items-center justify-between px-6 py-3 border-b border-border-default bg-bg-secondary">
+    <header className="flex items-center justify-between px-4 sm:px-6 py-3 border-b border-border-default bg-bg-secondary flex-wrap gap-2">
       <div className="flex items-center gap-3">
         <h1 className="text-lg font-semibold tracking-tight">
           Neuro Triage Pipeline

@@ -5,7 +5,7 @@ export function StatsBar() {
   const { stats, consolidationCount } = state;
 
   return (
-    <footer className="flex items-center gap-6 px-6 py-2 border-t border-border-default bg-bg-secondary text-xs text-text-secondary">
+    <footer className="flex items-center gap-3 sm:gap-6 px-4 sm:px-6 py-2 border-t border-border-default bg-bg-secondary text-xs text-text-secondary flex-wrap">
       <Stat label="Processed" value={stats.totalProcessed} />
       <Stat
         label="Alerts"
