@@ -5,6 +5,9 @@
   "references": [
     {
       "path": "./packages/neuro-patterns"
+    },
+    {
+      "path": "./packages/demo-triage"
     }
   ]
 }
