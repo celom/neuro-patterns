@@ -36,6 +36,17 @@ export function StatsBar() {
         value={(stats.avgConfidence * 100).toFixed(0) + '%'}
       />
       <Stat label="Consolidations" value={consolidationCount} />
+      <div className="h-3 w-px bg-border-default" />
+      <Stat
+        label="Engaged"
+        value={state.userFeedback.engagedCount}
+        color="text-emerald-400"
+      />
+      <Stat
+        label="Dismissed"
+        value={state.userFeedback.dismissedCount}
+        color="text-gray-400"
+      />
     </footer>
   );
 }

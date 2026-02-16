@@ -397,6 +397,26 @@ export function createTriagePipeline(): TriagePipeline {
     observationsCount: 0,
   };
 
+  function refreshObserverState(): void {
+    const divergences = observer.observe();
+    const avgMag =
+      divergences.length > 0
+        ? divergences.reduce(
+            (sum: number, d: { magnitude: number }) => sum + d.magnitude,
+            0
+          ) / divergences.length
+        : 0;
+    lastObserverState = {
+      divergenceCount: divergences.length,
+      avgMagnitude: avgMag,
+      lastModulation:
+        divergences.length > 0 ? divergences[0].magnitude : null,
+      modulationCount,
+      reportsCount: observer.reports().length,
+      observationsCount: observer.observations().length,
+    };
+  }
+
   // Track event outcomes for feedback
   const eventOutcomes = new Map<
     string,
@@ -617,6 +637,8 @@ export function createTriagePipeline(): TriagePipeline {
       probe: 'user-feedback-engage',
       timestamp: ts,
     });
+
+    refreshObserverState();
   }
 
   function feedbackDismiss(eventId: string): void {
@@ -641,6 +663,8 @@ export function createTriagePipeline(): TriagePipeline {
       probe: 'user-feedback-dismiss',
       timestamp: ts,
     });
+
+    refreshObserverState();
   }
 
   function getStageStates(): StageStates {

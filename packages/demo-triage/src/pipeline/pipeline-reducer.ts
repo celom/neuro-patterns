@@ -20,6 +20,7 @@ export interface PipelineState {
     avgConfidence: number;
   };
   consolidationCount: number;
+  userFeedback: { engagedCount: number; dismissedCount: number };
   lastEventTimestamp: number | null;
 }
 
@@ -50,6 +51,7 @@ export const INITIAL_STATE: PipelineState = {
     avgConfidence: 0,
   },
   consolidationCount: 0,
+  userFeedback: { engagedCount: 0, dismissedCount: 0 },
   lastEventTimestamp: null,
 };
 
@@ -96,6 +98,10 @@ export function pipelineReducer(
       return {
         ...state,
         triaged: state.triaged.filter((t) => t.event.id !== action.eventId),
+        userFeedback: {
+          ...state.userFeedback,
+          engagedCount: state.userFeedback.engagedCount + 1,
+        },
       };
     }
 
@@ -105,6 +111,10 @@ export function pipelineReducer(
       return {
         ...state,
         triaged: state.triaged.filter((t) => t.event.id !== action.eventId),
+        userFeedback: {
+          ...state.userFeedback,
+          dismissedCount: state.userFeedback.dismissedCount + 1,
+        },
       };
     }
 

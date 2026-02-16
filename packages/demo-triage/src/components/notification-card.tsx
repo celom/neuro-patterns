@@ -17,6 +17,7 @@ const ACTION_COLOR: Record<string, string> = {
 
 interface NotificationCardProps {
   item: TriagedNotification;
+  resolving?: 'engaged' | 'dismissed' | null;
   onEngage: (id: string) => void;
   onDismiss: (id: string) => void;
   onHoverStart?: () => void;
@@ -25,6 +26,7 @@ interface NotificationCardProps {
 
 export function NotificationCard({
   item,
+  resolving,
   onEngage,
   onDismiss,
   onHoverStart,
@@ -35,7 +37,13 @@ export function NotificationCard({
 
   return (
     <div
-      className="flex flex-col gap-1.5 p-2 rounded-md bg-bg-primary/50 text-xs"
+      className={`flex flex-col gap-1.5 p-2 rounded-md text-xs transition-all duration-300 ${
+        resolving === 'engaged'
+          ? 'bg-emerald-500/20 ring-1 ring-emerald-500/40 opacity-0 scale-95'
+          : resolving === 'dismissed'
+            ? 'bg-gray-500/20 ring-1 ring-gray-500/40 opacity-0 scale-95'
+            : 'bg-bg-primary/50'
+      }`}
       onMouseEnter={onHoverStart}
       onMouseLeave={onHoverEnd}
     >
@@ -72,13 +80,15 @@ export function NotificationCard({
       <div className="flex gap-1.5">
         <button
           onClick={() => onEngage(item.event.id)}
-          className="flex-1 py-0.5 rounded bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 transition-colors text-[10px] font-medium"
+          disabled={!!resolving}
+          className="flex-1 py-0.5 rounded bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 disabled:opacity-50 transition-colors text-[10px] font-medium"
         >
           Engage
         </button>
         <button
           onClick={() => onDismiss(item.event.id)}
-          className="flex-1 py-0.5 rounded bg-gray-500/15 text-gray-400 hover:bg-gray-500/25 transition-colors text-[10px] font-medium"
+          disabled={!!resolving}
+          className="flex-1 py-0.5 rounded bg-gray-500/15 text-gray-400 hover:bg-gray-500/25 disabled:opacity-50 transition-colors text-[10px] font-medium"
         >
           Dismiss
         </button>

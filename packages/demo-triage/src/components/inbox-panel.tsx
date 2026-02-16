@@ -1,23 +1,62 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { usePipeline } from '../pipeline/use-pipeline';
 import { NotificationCard } from './notification-card';
 
 export function InboxPanel() {
   const { state, dispatch, pipeline } = usePipeline();
   const wasRunningRef = useRef(false);
+  const [resolving, setResolving] = useState<
+    Map<string, 'engaged' | 'dismissed'>
+  >(new Map());
 
   const handleEngage = useCallback(
     (eventId: string) => {
+      setResolving((prev) => new Map(prev).set(eventId, 'engaged'));
       pipeline?.feedbackEngage(eventId);
-      dispatch({ type: 'USER_ENGAGED', eventId });
+      if (pipeline) {
+        dispatch({
+          type: 'STAGE_UPDATED',
+          stageStates: pipeline.getStageStates(),
+        });
+      }
+      setTimeout(() => {
+        dispatch({ type: 'USER_ENGAGED', eventId });
+        setResolving((prev) => {
+          const next = new Map(prev);
+          next.delete(eventId);
+          return next;
+        });
+        if (wasRunningRef.current) {
+          wasRunningRef.current = false;
+          dispatch({ type: 'TOGGLE_RUNNING' });
+        }
+      }, 300);
     },
     [pipeline, dispatch]
   );
 
   const handleDismiss = useCallback(
     (eventId: string) => {
+      setResolving((prev) => new Map(prev).set(eventId, 'dismissed'));
       pipeline?.feedbackDismiss(eventId);
-      dispatch({ type: 'USER_DISMISSED', eventId });
+      if (pipeline) {
+        dispatch({
+          type: 'STAGE_UPDATED',
+          stageStates: pipeline.getStageStates(),
+        });
+      }
+      setTimeout(() => {
+        dispatch({ type: 'USER_DISMISSED', eventId });
+        setResolving((prev) => {
+          const next = new Map(prev);
+          next.delete(eventId);
+          return next;
+        });
+        if (wasRunningRef.current) {
+          wasRunningRef.current = false;
+          dispatch({ type: 'TOGGLE_RUNNING' });
+        }
+      }, 300);
     },
     [pipeline, dispatch]
   );
@@ -60,6 +99,7 @@ export function InboxPanel() {
             <NotificationCard
               key={item.event.id}
               item={item}
+              resolving={resolving.get(item.event.id) ?? null}
               onEngage={handleEngage}
               onDismiss={handleDismiss}
               onHoverStart={handleHoverStart}
@@ -75,6 +115,7 @@ export function InboxPanel() {
             <NotificationCard
               key={item.event.id}
               item={item}
+              resolving={resolving.get(item.event.id) ?? null}
               onEngage={handleEngage}
               onDismiss={handleDismiss}
               onHoverStart={handleHoverStart}
@@ -94,6 +135,7 @@ export function InboxPanel() {
             <NotificationCard
               key={item.event.id}
               item={item}
+              resolving={resolving.get(item.event.id) ?? null}
               onEngage={handleEngage}
               onDismiss={handleDismiss}
               onHoverStart={handleHoverStart}
