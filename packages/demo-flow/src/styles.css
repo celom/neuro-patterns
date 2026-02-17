@@ -1,4 +1,30 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
-/* You can add global styles to this file, and also import other style files */
+@import 'tailwindcss';
+
+@theme {
+  --color-tier-sensory: #8b5cf6;
+  --color-tier-integration: #3b82f6;
+  --color-tier-temporal: #10b981;
+  --color-tier-meta: #f59e0b;
+  --color-tier-modal: #f43f5e;
+}
+
+/* Smooth scrollbar */
+::-webkit-scrollbar {
+  width: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 2px;
+}
+::selection {
+  background: rgba(139, 92, 246, 0.3);
+}
+
+/* Transition helpers */
+.bar-transition {
+  transition: width 300ms ease-out, height 300ms ease-out, background-color 300ms ease-out,
+    opacity 300ms ease-out, transform 300ms ease-out;
+}
