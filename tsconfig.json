@@ -8,6 +8,9 @@
     },
     {
       "path": "./packages/demo-triage"
+    },
+    {
+      "path": "./packages/demo-flow"
     }
   ]
 }
