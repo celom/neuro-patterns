@@ -8,6 +8,19 @@
   --color-tier-modal: #f43f5e;
 }
 
+/* Sugar-high syntax highlighting — tuned for slate-950 backgrounds */
+.sh-theme {
+  --sh-class: #c4b5fd;        /* violet-300 — types, classes */
+  --sh-identifier: #cbd5e1;   /* slate-300 — variables, params */
+  --sh-sign: #94a3b8;         /* slate-400 — operators, punctuation */
+  --sh-property: #93c5fd;     /* blue-300 — object properties */
+  --sh-entity: #fbbf24;       /* amber-400 — tags, decorators */
+  --sh-jsxliterals: #a5b4fc;  /* indigo-300 — JSX text */
+  --sh-string: #86efac;       /* green-300 — strings */
+  --sh-keyword: #c084fc;      /* purple-400 — keywords */
+  --sh-comment: #64748b;      /* slate-500 — comments */
+}
+
 /* Smooth scrollbar */
 ::-webkit-scrollbar {
   width: 4px;

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Controls } from '../controls';
+import { CodeBlock } from '../code-block';
 import { useSimulation } from '../use-simulation';
 
 interface Layer {
@@ -277,11 +278,10 @@ function ChallengeContent() {
             Typical &mdash; Static Thresholds
           </span>
         </div>
-        <div className="rounded-lg border border-slate-700/40 bg-[#0c0f14] p-4 overflow-x-auto">
-          <pre className="text-[11px] leading-[1.6] font-mono text-slate-400">
-            {TRADITIONAL_CODE}
-          </pre>
-        </div>
+        <CodeBlock
+          code={TRADITIONAL_CODE}
+          className="border border-slate-700/40"
+        />
         <div className="mt-2.5 space-y-1.5">
           {TRADITIONAL_PROBLEMS.map((p, i) => (
             <div key={i} className="flex items-start gap-2">
@@ -300,11 +300,10 @@ function ChallengeContent() {
             Predictive Loop &mdash; Hierarchical Error Correction
           </span>
         </div>
-        <div className="rounded-lg border border-violet-500/20 bg-[#0c0f14] p-4 overflow-x-auto">
-          <pre className="text-[11px] leading-[1.6] font-mono text-slate-300">
-            {PREDICTIVE_CODE}
-          </pre>
-        </div>
+        <CodeBlock
+          code={PREDICTIVE_CODE}
+          className="border border-violet-500/20"
+        />
         <div className="mt-2.5 space-y-1.5">
           {PREDICTIVE_WINS.map((w, i) => (
             <div key={i} className="flex items-start gap-2">

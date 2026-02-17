@@ -44,6 +44,7 @@
         "postcss": "8.4.38",
         "prettier": "~3.6.2",
         "react": "^19.2.4",
+        "sugar-high": "^0.9.5",
         "tailwindcss": "^4.1.18",
         "tslib": "^2.3.0",
         "typescript": "~5.9.2",
@@ -52,6 +53,10 @@
         "vite-plugin-dts": "~4.5.0",
         "vitest": "^4.0.0",
       },
+    },
+    "packages/demo-flow": {
+      "name": "@neuro-patterns/demo-flow",
+      "version": "0.0.1",
     },
     "packages/demo-triage": {
       "name": "@neuro-patterns/demo-triage",
@@ -484,6 +489,8 @@
     "@napi-rs/nice-win32-x64-msvc": ["@napi-rs/nice-win32-x64-msvc@1.1.1", "", { "os": "win32", "cpu": "x64" }, "sha512-vB+4G/jBQCAh0jelMTY3+kgFy00Hlx2f2/1zjMoH821IbplbWZOkLiTYXQkygNTzQJTq5cvwBDgn2ppHD+bglQ=="],
 
     "@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@0.2.4", "", { "dependencies": { "@emnapi/core": "^1.1.0", "@emnapi/runtime": "^1.1.0", "@tybys/wasm-util": "^0.9.0" } }, "sha512-9zESzOO5aDByvhIAsOy9TbpZ0Ur2AJbUI7UT73kcUTS2mxAMHOBaa1st/jAymNoCtvrit99kkzT1FZuXVcgfIQ=="],
+
+    "@neuro-patterns/demo-flow": ["@neuro-patterns/demo-flow@workspace:packages/demo-flow"],
 
     "@neuro-patterns/demo-triage": ["@neuro-patterns/demo-triage@workspace:packages/demo-triage"],
 
@@ -2118,6 +2125,8 @@
     "strip-json-comments": ["strip-json-comments@3.1.1", "", {}, "sha512-6fPc+R4ihwqP6N/aIv2f1gMH8lOVtWQHoqC4yK6oSDVVocumAsfCqjkXnqiYMhmMwS/mEHLp7Vehlt3ql6lEig=="],
 
     "strtok3": ["strtok3@10.3.4", "", { "dependencies": { "@tokenizer/token": "^0.3.0" } }, "sha512-KIy5nylvC5le1OdaaoCJ07L+8iQzJHGH6pWDuzS+d07Cu7n1MZ2x26P8ZKIWfbK02+XIL8Mp4RkWeqdUCrDMfg=="],
+
+    "sugar-high": ["sugar-high@0.9.5", "", {}, "sha512-eirwp9p7QcMg6EFCD6zrGh4H30uFx2YtfiMJUavagceP6/YUUjLeiQmis7QuwqKB3nXrWXlLaRumCqOd9AKpSA=="],
 
     "supports-color": ["supports-color@7.2.0", "", { "dependencies": { "has-flag": "^4.0.0" } }, "sha512-qpCAvRl9stuOHveKsn7HncJRvv501qIacKzQlO/+Lwxc9+0q2wLyv4Dfvt80/DPn2pqOBsJdDiogXGR9+OvwRw=="],
 
