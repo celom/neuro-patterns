@@ -183,19 +183,21 @@ function ChallengeContent() {
         </div>
       </div>
 
-      {/* Traditional approach */}
-      <div>
-        <div className="flex items-center gap-2 mb-2">
-          <div className="w-1.5 h-1.5 rounded-full bg-slate-500" />
-          <span className="text-[11px] font-medium text-slate-400">
-            Typical &mdash; If/Else Chain
+      {/* Traditional approach — card */}
+      <div className="rounded-lg border border-slate-700/40 overflow-hidden">
+        <div className="flex items-center justify-between px-4 py-2 bg-slate-800/30 border-b border-slate-700/20">
+          <div className="flex items-center gap-2">
+            <div className="w-1.5 h-1.5 rounded-full bg-slate-500" />
+            <span className="text-[11px] font-medium text-slate-400">
+              Typical &mdash; If/Else Chain
+            </span>
+          </div>
+          <span className="text-[10px] font-mono text-slate-600">
+            input-parser.ts
           </span>
         </div>
-        <CodeBlock
-          code={TRADITIONAL_CODE}
-          className="border border-slate-700/40"
-        />
-        <div className="mt-2.5 space-y-1.5">
+        <CodeBlock code={TRADITIONAL_CODE} />
+        <div className="px-4 py-3 border-t border-slate-700/20 bg-slate-900/30 space-y-1.5">
           {TRADITIONAL_PROBLEMS.map((p, i) => (
             <div key={i} className="flex items-start gap-2">
               <span className="text-red-400/50 text-[10px] mt-px shrink-0">&times;</span>
@@ -205,19 +207,21 @@ function ChallengeContent() {
         </div>
       </div>
 
-      {/* Pandemonium approach */}
-      <div>
-        <div className="flex items-center gap-2 mb-2">
-          <div className="w-1.5 h-1.5 rounded-full bg-violet-500" />
-          <span className="text-[11px] font-medium text-violet-400">
-            Pandemonium &mdash; Competing Specialists
+      {/* Pandemonium approach — card */}
+      <div className="rounded-lg border border-violet-500/20 overflow-hidden">
+        <div className="flex items-center justify-between px-4 py-2 bg-violet-500/5 border-b border-violet-500/10">
+          <div className="flex items-center gap-2">
+            <div className="w-1.5 h-1.5 rounded-full bg-violet-500" />
+            <span className="text-[11px] font-medium text-violet-400">
+              Pandemonium &mdash; Competing Specialists
+            </span>
+          </div>
+          <span className="text-[10px] font-mono text-violet-400/50">
+            smart-interpreter.ts
           </span>
         </div>
-        <CodeBlock
-          code={PREDICTIVE_CODE}
-          className="border border-violet-500/20"
-        />
-        <div className="mt-2.5 space-y-1.5">
+        <CodeBlock code={PREDICTIVE_CODE} />
+        <div className="px-4 py-3 border-t border-violet-500/10 bg-violet-500/[0.02] space-y-1.5">
           {PREDICTIVE_WINS.map((w, i) => (
             <div key={i} className="flex items-start gap-2">
               <span className="text-emerald-400/60 text-[10px] mt-px shrink-0">&#10003;</span>
