@@ -93,7 +93,7 @@ export function CounterfactualViz() {
   const maxContrast = Math.max(...scenarios.map((s) => s.contrastiveValue), 1);
 
   return (
-    <div className="p-8 max-w-2xl mx-auto">
+    <div className="p-8 max-w-2xl mx-auto" {...sim.hoverHandlers}>
       <div className="mb-8">
         <div className="flex items-center gap-2 mb-2">
           <div className="w-2 h-2 rounded-full bg-rose-500" />

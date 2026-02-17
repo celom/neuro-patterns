@@ -106,7 +106,7 @@ export function PandemoniumViz() {
       : null;
 
   return (
-    <div className="p-8 max-w-2xl mx-auto">
+    <div className="p-8 max-w-2xl mx-auto" {...sim.hoverHandlers}>
       <div className="mb-8">
         <div className="flex items-center gap-2 mb-2">
           <div className="w-2 h-2 rounded-full bg-violet-500" />

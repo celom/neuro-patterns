@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 
 export interface SimControls<S> {
   state: S;
@@ -10,6 +10,11 @@ export interface SimControls<S> {
   reset: () => void;
   speed: number;
   setSpeed: (ms: number) => void;
+  /** Spread onto a container div to pause auto-play on hover */
+  hoverHandlers: {
+    onMouseEnter: () => void;
+    onMouseLeave: () => void;
+  };
 }
 
 export function useSimulation<S>(
@@ -26,6 +31,7 @@ export function useSimulation<S>(
   fnRef.current = stepFn;
   const initRef = useRef(init);
   initRef.current = init;
+  const hoverRef = useRef(false);
 
   const doStep = useCallback(() => {
     setState((s) => fnRef.current(s));
@@ -40,9 +46,23 @@ export function useSimulation<S>(
 
   useEffect(() => {
     if (!isPlaying) return;
-    const id = setInterval(doStep, speed);
+    const id = setInterval(() => {
+      if (!hoverRef.current) doStep();
+    }, speed);
     return () => clearInterval(id);
   }, [isPlaying, speed, doStep]);
+
+  const hoverHandlers = useMemo(
+    () => ({
+      onMouseEnter: () => {
+        hoverRef.current = true;
+      },
+      onMouseLeave: () => {
+        hoverRef.current = false;
+      },
+    }),
+    []
+  );
 
   return {
     state,
@@ -54,5 +74,6 @@ export function useSimulation<S>(
     reset,
     speed,
     setSpeed,
+    hoverHandlers,
   };
 }
