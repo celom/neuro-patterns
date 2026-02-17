@@ -12,6 +12,7 @@ import { NarrativeStage } from './stages/narrative-stage';
 import { CounterfactualStage } from './stages/counterfactual-stage';
 import { StanceStage } from './stages/stance-stage';
 import { InboxPanel } from './inbox-panel';
+import { LearningPanel } from './learning-panel';
 
 export function SystemMonitoring() {
   const { state } = usePipeline();
@@ -83,9 +84,10 @@ export function SystemMonitoring() {
 export function PipelineView() {
   return (
     <div className="flex-1 min-h-0 overflow-auto px-4 pb-4 pt-3">
-      <div className="grid grid-cols-1 md:grid-cols-[1fr_2fr] gap-3 h-full">
+      <div className="grid grid-cols-1 md:grid-cols-[1fr_2fr_280px] gap-3 h-full">
         <EventStream />
         <InboxPanel />
+        <LearningPanel />
       </div>
     </div>
   );
