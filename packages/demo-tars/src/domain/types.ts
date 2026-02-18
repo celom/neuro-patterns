@@ -188,6 +188,7 @@ export interface TarsState {
   stageStates: TarsStageStates | null;
   lastPreProcess: PreProcessResult | null;
   lastPostProcess: PostProcessResult | null;
+  lastSystemPrompt: string | null;
   personality: Record<TarsPersonalityParam, number>;
   sessionStart: number;
   messageCount: number;

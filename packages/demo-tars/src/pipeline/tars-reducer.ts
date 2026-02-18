@@ -11,6 +11,7 @@ export const INITIAL_STATE: TarsState = {
   stageStates: null,
   lastPreProcess: null,
   lastPostProcess: null,
+  lastSystemPrompt: null,
   personality: { ...PERSONALITY_DEFAULTS },
   sessionStart: Date.now(),
   messageCount: 0,
@@ -33,6 +34,7 @@ export function tarsReducer(state: TarsState, action: TarsAction): TarsState {
         ...state,
         phase: 'streaming',
         lastPreProcess: action.result,
+        lastSystemPrompt: action.result.systemPromptModifiers.systemPrompt ?? null,
         stageStates: action.result.stageStates,
         streamingContent: '',
       };

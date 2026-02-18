@@ -2,6 +2,7 @@ import { Header } from '../components/header';
 import { ChatPanel } from '../components/chat-panel';
 import { CognitiveDashboard } from '../components/cognitive-dashboard';
 import { StatusBar } from '../components/status-bar';
+import { PromptInspector } from '../components/prompt-inspector';
 
 export function App() {
   return (
@@ -20,6 +21,7 @@ export function App() {
         <CognitiveDashboard />
       </div>
 
+      <PromptInspector />
       <StatusBar />
     </div>
   );

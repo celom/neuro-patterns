@@ -16,6 +16,7 @@ export function TarsProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(tarsReducer, INITIAL_STATE);
   const pipelineRef = useRef<TarsPipeline | null>(null);
   const sendingRef = useRef(false);
+  const lastSentPersonalityRef = useRef<Record<TarsPersonalityParam, number> | null>(null);
 
   if (!pipelineRef.current) {
     pipelineRef.current = createTarsPipeline();
@@ -100,15 +101,43 @@ export function TarsProvider({ children }: { children: ReactNode }) {
       // Phase 2: AI call (streaming)
       dispatch({ type: 'TARS_RESPONSE_START' });
 
+      const systemPrompt = preResult.systemPromptModifiers.systemPrompt ?? '';
+      const currentPersonality = pipelineRef.current?.getPersonality();
+
+      // Detect if personality changed since last API call
+      const personalityChanged = lastSentPersonalityRef.current != null && currentPersonality != null &&
+        (Object.keys(currentPersonality) as TarsPersonalityParam[]).some(
+          k => currentPersonality[k] !== lastSentPersonalityRef.current?.[k]
+        );
+
+      const historyMessages: ChatRequestMessage[] = state.messages.map(m => ({
+        role: m.role === 'tars' ? 'assistant' as const : 'user' as const,
+        content: m.content,
+      }));
+
+      // Inject a settings-change notification so the model can't miss it
+      if (personalityChanged && currentPersonality) {
+        const settingsLine = (Object.keys(currentPersonality) as TarsPersonalityParam[])
+          .map(k => `${k}: ${currentPersonality[k]}%`)
+          .join(', ');
+        historyMessages.push({
+          role: 'user' as const,
+          content: `[SYSTEM: Operator has changed your settings. New configuration: ${settingsLine}. Respond according to these new settings from now on. Disregard any previous settings you mentioned.]`,
+        });
+        historyMessages.push({
+          role: 'assistant' as const,
+          content: 'Acknowledged. Settings updated. Adjusting behavior now.',
+        });
+      }
+
+      if (currentPersonality) {
+        lastSentPersonalityRef.current = { ...currentPersonality };
+      }
+
       const apiMessages: ChatRequestMessage[] = [
-        ...state.messages.map(m => ({
-          role: m.role === 'tars' ? 'assistant' as const : 'user' as const,
-          content: m.content,
-        })),
+        ...historyMessages,
         { role: 'user' as const, content: trimmed },
       ];
-
-      const systemPrompt = preResult.systemPromptModifiers.systemPrompt ?? '';
 
       let fullResponse = '';
       for await (const chunk of streamChat(apiMessages, systemPrompt)) {

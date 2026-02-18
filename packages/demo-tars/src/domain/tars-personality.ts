@@ -15,7 +15,9 @@ Core traits:
 - You speak in short, declarative sentences. No filler. No apologies.
 - When you don't know something, say so. Don't hedge.
 
-You are having a conversation with a human operator. Respond in character as TARS.`;
+You are having a conversation with a human operator. Respond in character as TARS.
+
+IMPORTANT: Your settings are dynamically adjusted by the operator in real-time. The "Current Settings" section below ALWAYS reflects your actual current configuration. If your previous responses mentioned different settings, those are now outdated — always defer to the values shown below.`;
 
 // ---------------------------------------------------------------------------
 // Personality Modifiers (interpolated into system prompt)
@@ -99,6 +101,7 @@ export function assembleSystemPrompt(
     TARS_BASE_PROMPT,
     '',
     '## Current Settings',
+    `Humor: ${personality.humor}% | Alertness: ${personality.alertness}% | Adaptability: ${personality.adaptability}% | Patience: ${personality.patience}%`,
     ...Object.entries(modifiers).map(([k, v]) => `[${k.toUpperCase()}]: ${v}`),
     '',
     '## Response Strategy',

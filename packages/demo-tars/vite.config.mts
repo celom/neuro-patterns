@@ -1,17 +1,29 @@
 /// <reference types='vitest' />
+import Anthropic from '@anthropic-ai/sdk';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import * as path from 'path';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 
 // ---------------------------------------------------------------------------
 // Vite plugin: proxy /api/chat to Anthropic API (server-side only)
 // ---------------------------------------------------------------------------
 
 function tarsApiPlugin(): Plugin {
+  let anthropicApiKey: string | undefined;
+
   return {
     name: 'tars-api',
     configureServer(server) {
+      // Load .env from repo root (Vite only auto-loads VITE_* for client)
+      const env = loadEnv(
+        'development',
+        path.resolve(import.meta.dirname, '../..'),
+        '',
+      );
+      anthropicApiKey =
+        env['ANTHROPIC_API_KEY'] || process.env['ANTHROPIC_API_KEY'];
+
       server.middlewares.use('/api/chat', async (req, res) => {
         if (req.method !== 'POST') {
           res.writeHead(405);
@@ -19,10 +31,11 @@ function tarsApiPlugin(): Plugin {
           return;
         }
 
-        const apiKey = process.env['ANTHROPIC_API_KEY'];
-        if (!apiKey) {
-          res.writeHead(500);
-          res.end('ANTHROPIC_API_KEY not set. Add it to .env in the repo root.');
+        if (!anthropicApiKey) {
+          res.writeHead(500, { 'Content-Type': 'text/plain' });
+          res.end(
+            'ANTHROPIC_API_KEY not set. Add it to .env in the repo root.',
+          );
           return;
         }
 
@@ -31,12 +44,21 @@ function tarsApiPlugin(): Plugin {
         for await (const chunk of req) {
           chunks.push(chunk as Buffer);
         }
-        const body = JSON.parse(Buffer.concat(chunks).toString());
+
+        let body: {
+          system?: string;
+          messages?: Array<{ role: string; content: string }>;
+        };
+        try {
+          body = JSON.parse(Buffer.concat(chunks).toString());
+        } catch {
+          res.writeHead(400, { 'Content-Type': 'text/plain' });
+          res.end('Invalid JSON body');
+          return;
+        }
 
         try {
-          // Dynamic import so the SDK doesn't enter the client bundle
-          const { default: Anthropic } = await import('@anthropic-ai/sdk');
-          const client = new Anthropic({ apiKey });
+          const client = new Anthropic({ apiKey: anthropicApiKey });
 
           res.writeHead(200, {
             'Content-Type': 'text/event-stream',
@@ -48,24 +70,26 @@ function tarsApiPlugin(): Plugin {
             model: 'claude-sonnet-4-20250514',
             max_tokens: 1024,
             system: body.system || '',
-            messages: body.messages || [],
+            messages: (body.messages || []) as Anthropic.MessageParam[],
           });
 
-          for await (const event of stream) {
-            if (
-              event.type === 'content_block_delta' &&
-              event.delta.type === 'text_delta'
-            ) {
-              res.write(`data: ${JSON.stringify({ type: 'content_block_delta', delta: { text: event.delta.text } })}\n\n`);
-            }
-          }
+          // Use the event-based 'text' callback
+          stream.on('text', (text: string) => {
+            res.write(
+              `data: ${JSON.stringify({ type: 'content_block_delta', delta: { text } })}\n\n`,
+            );
+          });
+
+          // Wait for stream completion
+          await stream.finalMessage();
 
           res.write('data: [DONE]\n\n');
           res.end();
         } catch (err) {
           const message = err instanceof Error ? err.message : 'Unknown error';
+          console.error('[tars-api] Error:', message);
           if (!res.headersSent) {
-            res.writeHead(500);
+            res.writeHead(500, { 'Content-Type': 'text/plain' });
           }
           res.end(message);
         }
