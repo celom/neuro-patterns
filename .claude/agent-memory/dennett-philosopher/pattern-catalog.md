@@ -28,6 +28,14 @@
     ~~ resists ~~> [Cartesian Gravity Well] (10) <~~ anti-pattern
 ```
 
+## Pattern 12 (Implemented): Afferent Transducer
+- Direction: world-to-mind (causal transduction), opposite of Intentional Stance (mind-to-world)
+- Anti-Cartesian: independent dimension checks (no cross-access), multiple drafts (no Singleton Interpretation)
+- Multiple Drafts enforced: DraftStrategy must produce >=2 drafts; dualRouteDraftStrategy produces subcortical + cortical
+- Anti-patterns: The Appraiser, The Singleton Interpretation, The Omniscient Sensor, The Comprehending Transducer
+- Named "Afferent" not "Appraisal" to avoid homuncular connotations
+- Composition: bidirectional with Dial (drives + gain hooks), Pandemonium (demon modulation), GW (salience), Observer (drafts as self-reports)
+
 ## Pattern Relationships (Adjacency)
 - IntentionalStance: foundational, wraps all others
 - MultipleDrafts + Pandemonium: editors = demons

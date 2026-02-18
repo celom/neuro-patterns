@@ -15,17 +15,18 @@ Core package: `packages/neuro-patterns/`
 7. **Neuromodulatory Dial** (`neuromodulatory-dial.ts`) - four-channel gain modulation (DA/NE/ACh/5-HT)
 8. **Narrative Self Aggregator** (`narrative-self.ts`) - event-sourced identity, Multiple Drafts model
 
-## Design Proposals (reviewed 2026-02-16)
-- **Pattern #10: Repertoire of Counterfactuals** (Deutsch lead) - anti-Cartesian review complete
-  - PASSES with caveats: GenerationContext assembly must be mechanical, maxScenarios pruning by contrastive value only
-  - Missing anti-pattern: "The Unfalsifiable Counterfactual" (zero-contrast scenarios)
-  - Spec file does NOT exist on disk -- needs to be written with 7 anti-Cartesian tests
-  - Implementation order: #10 FIRST, then #11
-- **Pattern #11: Intentional Stance Adapter** (MY lead) - full design in `intentional-stance-design.md`
-  - Added anti-pattern #6: "Stance-Dependent Controller"
-  - Added Rationalizer failure signal and demotion trigger spec
-  - Made counterfactualStance() polymorphic over live/simulated behavior source
-  - Test plan: 28 tests (up from 26)
+## Design Proposals
+- **Patterns #10-11**: IMPLEMENTED (see consensus-strategy.md)
+- **Pattern #12: Afferent Transducer** (proposed 2026-02-18) - anti-Cartesian review complete
+  - PASSES with conditions: rename from "Appraisal" to "Afferent/Sensory", multiple drafts mandatory, dimension independence enforced
+  - Key insight: transduction != appraisal. Dimensions are parallel stupid channels, not a comprehending evaluator
+  - Must emit SignalDraft[] not single signal set (Multiple Drafts at the sensory level)
+  - Gain hooks for Dial modulation are load-bearing (top-down attention on early processing)
+  - Anti-patterns: The Appraiser (cross-dimensional access), The Singleton Interpretation, The Omniscient Sensor
+  - Direction-of-fit distinction from Intentional Stance: Transducer is world-to-mind (causal), Stance is mind-to-world (interpretive)
+  - Composition: bidirectional Dial<->Transducer, Transducer->Pandemonium, Transducer->GW, Observer->Transducer
+  - TARS demo code at `packages/demo-tars/src/pipeline/create-tars-pipeline.ts` is the reference implementation
+  - Full critique in `pattern-12-critique.md`
 
 ## Architectural Principles (team consensus)
 1. **Substrate independence** (Deutsch): memory/knowledge patterns specify transformations, not encodings

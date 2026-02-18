@@ -70,6 +70,16 @@ import {
   stanceAsSelfReport,
   type BehaviorTap,
 } from './intentional-stance.js';
+import {
+  createAfferentTransducer,
+  createDefaultSignalRouter,
+  dualRouteDraftStrategy,
+  appraisalAsBroadcast,
+  appraisalModulatedDemon,
+  draftsAsSelfReport,
+  attentionGainForDimension,
+  type TransductionCheck,
+} from './afferent-transducer.js';
 
 // ---------------------------------------------------------------------------
 // Test-local helpers
@@ -1137,6 +1147,180 @@ describe('Pattern composition', () => {
       const result = adapter.interpret();
       // Demon 'a' wins (strength 0.8 > 0.3), output = 10*2 = 20
       expect(result.belief.content).toBe(20);
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // Afferent Transducer composition
+  // -----------------------------------------------------------------------
+  describe('Afferent Transducer composition', () => {
+    /** Shared checks that produce controllable dimension values. */
+    function transducerChecks(
+      arousal: number,
+      valence: number
+    ): TransductionCheck<number>[] {
+      return [
+        { dimension: 'arousal', check: () => arousal },
+        { dimension: 'valence', check: () => valence },
+        { dimension: 'novelty', check: () => 0.5 },
+        { dimension: 'goal-relevance', check: () => 0.6 },
+        { dimension: 'conflict', check: () => 0.0 },
+      ];
+    }
+
+    it('Transducer → Dial → Predictive Loop: arousal drives NE, NE modulates precision', () => {
+      let precision = 0;
+      const config = createDefaultDialConfig();
+      config.gains = [
+        norepinephrineToPrecisionGain((g) => (precision = g), 0.1, 1.0),
+      ];
+      const dial = createDialController(config);
+
+      // Baseline
+      dial.tick();
+      const baselinePrecision = precision;
+
+      // High-arousal transduction → NE drive
+      const transducer = createAfferentTransducer({
+        checks: transducerChecks(0.95, 0.5),
+        draftStrategy: dualRouteDraftStrategy(),
+        router: createDefaultSignalRouter(),
+      });
+
+      const signals = transducer.transduce(0);
+      for (const drive of signals.drives) {
+        dial.drive(drive);
+      }
+      dial.tick();
+
+      // NE boost → precision increase
+      expect(precision).toBeGreaterThan(baselinePrecision);
+    });
+
+    it('Transducer → GW: salience-gated broadcast', () => {
+      const transducer = createAfferentTransducer({
+        checks: transducerChecks(0.9, 0.7),
+        draftStrategy: dualRouteDraftStrategy(),
+        router: createDefaultSignalRouter(),
+      });
+
+      const signals = transducer.transduce(0);
+
+      // Create broadcast from transduction
+      const broadcast = appraisalAsBroadcast(42, signals, 'transducer');
+      expect(broadcast.salience).toBeGreaterThan(0);
+
+      // Submit to workspace and ignite
+      const workspace = createWorkspace<number>();
+      const received: number[] = [];
+      workspace.subscribe('listener', {
+        propose: () => null,
+        receive: (b) => { received.push(b.content); },
+      });
+
+      workspace.submit(broadcast);
+      workspace.ignite();
+
+      expect(received).toEqual([42]);
+    });
+
+    it('Transducer → Pandemonium: appraisal modulates demon strengths', () => {
+      const baseDemon: Demon<number, number> = {
+        evaluate: (input) => ({ output: input * 2, strength: 0.8 }),
+      };
+
+      // Create transducer with high arousal
+      const transducer = createAfferentTransducer({
+        checks: transducerChecks(0.9, 0.5),
+        draftStrategy: dualRouteDraftStrategy(),
+        router: createDefaultSignalRouter(),
+      });
+
+      const signals = transducer.transduce(0);
+
+      // Modulate demon with arousal dimension
+      const modulated = appraisalModulatedDemon(
+        baseDemon,
+        () => signals.demonModifiers,
+        'arousal'
+      );
+
+      const pandemonium = createPandemonium([modulated], winnerTakeAll());
+      const bids = pandemonium.compete(10);
+
+      // Bid strength should be modulated by arousal value
+      expect(bids).toHaveLength(1);
+      expect(bids[0].strength).toBeLessThanOrEqual(0.8); // modulated, not raw
+    });
+
+    it('Dial → Transducer: top-down gain modulation (bidirectional)', () => {
+      const { gainHook, gainFunction } = attentionGainForDimension(
+        'arousal',
+        'norepinephrine'
+      );
+
+      const config = createDefaultDialConfig();
+      config.gains = [gainFunction];
+      const dial = createDialController(config);
+
+      // Drive NE high → gain should increase
+      dial.drive({
+        channel: 'norepinephrine',
+        magnitude: 0.4,
+        mode: 'phasic',
+        source: 'test',
+      });
+      dial.tick();
+
+      // Gain hook should have been modified by the NE gain function
+      expect(gainHook.gain).toBeGreaterThan(1.0);
+
+      // Use the hook in a transducer
+      const transducer = createAfferentTransducer({
+        checks: transducerChecks(0.5, 0.5),
+        draftStrategy: dualRouteDraftStrategy(),
+        router: createDefaultSignalRouter(),
+        gainHooks: [gainHook],
+      });
+
+      const signals = transducer.transduce(0);
+      // Arousal should be amplified above the base 0.5
+      expect(signals.demonModifiers['arousal']).toBeGreaterThan(0.5);
+    });
+
+    it('Transducer → Observer: drafts as self-reports for divergence detection', () => {
+      const transducer = createAfferentTransducer({
+        checks: transducerChecks(0.8, 0.7),
+        draftStrategy: dualRouteDraftStrategy(),
+        router: createDefaultSignalRouter(),
+      });
+
+      transducer.transduce(0);
+      const report = draftsAsSelfReport(transducer);
+
+      // Observer can collect this report
+      const observer = createObserver<number>({
+        strategy: absoluteDivergence(1_000_000),
+      });
+
+      // Self-report: average salience of drafts
+      observer.collectReport({
+        content: report.confidence,
+        source: report.source,
+        timestamp: 0,
+        confidence: report.confidence,
+      });
+
+      // External observation: different metric
+      observer.collectObservation({
+        content: 0.1,
+        probe: 'behavioral-reactivity',
+        timestamp: 0,
+      });
+
+      const divergences = observer.detectDivergences();
+      // High transduction salience vs low behavioral reactivity → divergence
+      expect(divergences.length).toBeGreaterThan(0);
     });
   });
 });

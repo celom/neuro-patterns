@@ -25,7 +25,17 @@ See `.claude/agent-memory/consensus-strategy.md` for full consensus document. Su
 8. **Neuromodulatory Dial** (`neuromodulatory-dial.ts`) -- MY lead pattern
 9. **Narrative Self Aggregator** (`narrative-self.ts`)
 
-## Upcoming Patterns (neuroanatomical grounding provided)
+## Proposed New Pattern (grounding provided 2026-02-18)
+- **Pattern #12: Appraisal Transducer** (MY lead) -- see `pattern-12-appraisal-transducer-grounding.md`
+  - Key circuits: BLA/CeA (valence/arousal), anterior insula (interoceptive integration), OFC (goal-relevance), dACC (conflict/salience), PFC (cognitive reappraisal)
+  - MY key contributions: somatic marker hypothesis as anti-Cartesian grounding (body-loop evaluation is mechanical, not interpretive); Scherer's Component Process Model maps to ordered AppraisalCheck array
+  - Critical constraint: each AppraisalCheck is a pure function (no interpretation, no access to other checks)
+  - Critical constraint: SignalRouter maps dimensions to pattern-native signals (like GainFunction -- no interpretive power)
+  - Critical constraint: InteractionRules model reappraisal (PFC modifying amygdala output) bidirectionally
+  - Primary composition seam: Transducer --> Dial (fills missing stimulus-driven ModulatorDrives)
+  - TARS demo revealed the gap; LLM inner voice is a homunculus (demo-acceptable, pattern-violating)
+
+## Completed Patterns (neuroanatomical grounding provided)
 - **Pattern #10: Repertoire of Counterfactuals** (Deutsch lead) -- see `patterns-10-11-grounding.md`
   - Key circuits: hippocampal preplay/prospective coding, DMN simulation, PFC model-based planning, OFC counterfactual valuation
   - MY key contributions: reality monitoring via source tagging (Simons et al. 2008), four Dial gain functions (DA→breadth, ACh→generativity, 5-HT→depth, NE→focus), somatic markers in counterfactual regret

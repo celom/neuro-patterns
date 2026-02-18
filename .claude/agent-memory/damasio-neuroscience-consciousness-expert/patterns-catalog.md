@@ -59,3 +59,13 @@
 - Key refs: Hebb 1949, Markram et al 1997, Bi & Poo 1998
 - Software: adaptive co-allocation, affinity clustering, JIT compilation, hot-path optimization
 - Problem class: self-organizing structure, usage-pattern discovery, causal learning from temporal structure
+
+## Pattern 12 (Implemented): Afferent Transducer
+- Brain: thalamic relay + amygdala-insula-OFC appraisal circuit; dual-route (fast subcortical, slow cortical)
+- Key refs: Scherer 2009 (CPM), LeDoux 1996 (dual route), Damasio 1994 (somatic markers), Pessoa & Adolphs 2010, Craig 2009 (anterior insula), Ochsner & Gross 2005 (reappraisal)
+- Dimension→modulator mappings: BLA→VTA=DA (valence), CeA→LC=NE (arousal), BLA→NBM=ACh (novelty), OFC→DRN=5-HT (goal-relevance), dACC→salience network (conflict)
+- Interaction rules: goal-relevance suppresses arousal (OFC→amygdala), conflict boosts arousal (dACC→CeA)
+- Draft strategy: dual-route (subcortical 12ms, cortical 120ms) — LeDoux dual pathway
+- MY lead pattern — fills the structural gap between raw input and pattern-native signals
+- Software: feature extraction layers in CNNs, sentiment analysis pipelines, sensor fusion
+- Problem class: sensory boundary translation, multi-dimensional evaluation, anti-Cartesian transduction

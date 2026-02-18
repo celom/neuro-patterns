@@ -80,6 +80,17 @@
 Groups: Intervention/Scenario (4), DecoupledSimulator (3), Generators (5), Evaluator (3),
 Engine (4), Composition bridges (4), Descriptor (2)
 
+## Session 8-9: Appraisal Transducer Critique + Re-Assessment (2026-02-18)
+- Proposed Pattern #12: Initially REJECTED -> upgraded composition recipe -> CONCEDED (0→1) after consensus
+- Round 1: dimensions freely interchangeable, autonomy fails
+- Round 2: Damasio counter -- dimensions are anatomical projections (BLA->VTA=DA, CeA->LC=NE, etc.)
+- My response: partially satisfies hard-to-vary, BUT these are ModulatorDrive instances (Pattern #8)
+- Final verdict: Conceded after Damasio 2-Dennett 1 approval. Novel contribution is CONSTRAINT (anti-Cartesian discipline at sensory boundary), not novel mechanism. Acceptable per hard-to-vary criterion because constraint enforcement IS load-bearing.
+- Steelmanned #12 scores: 5 HARD, 2 MEDIUM, 1 SOFT, 1 FAIL (borrowed participants)
+- Key meta-principle: neuroanatomical arguments CAN convert soft dimensions to hard ones
+- IMPLEMENTED as "Afferent Transducer" (renamed per Dennett's condition)
+- See [appraisal-transducer-critique.md](appraisal-transducer-critique.md) for full analysis
+
 ## Shared Architectural Principles
 1. Substrate independence (mine) 2. Composability 3. Anti-Cartesian (Dennett)
 4. Hard-to-vary (mine) 5. Neuroanatomical grounding (Damasio)

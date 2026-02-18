@@ -1,8 +1,8 @@
-# Consensus Strategy — Ratified 2026-02-15, Updated 2026-02-16
+# Consensus Strategy — Ratified 2026-02-15, Updated 2026-02-18
 
 Three-agent alignment session (Damasio, Dennett, Deutsch) ratified unanimously.
 
-## Current State (Patterns 1-11 + Composition PoC)
+## Current State (Patterns 1-12 + Composition PoC)
 
 | # | Pattern | Role | Status |
 |---|---------|------|--------|
@@ -17,9 +17,10 @@ Three-agent alignment session (Damasio, Dennett, Deutsch) ratified unanimously.
 | 9 | Narrative Self Aggregator | Event-sourced identity construction: episode segmentation, editorial strategies, Multiple Drafts model | Implemented |
 | 10 | Repertoire of Counterfactuals | Decoupled modal reasoning: generate hypothetical scenarios, simulate without update, rank by contrastive value | Implemented |
 | 11 | Intentional Stance Adapter | Attributed belief-desire-act interface: wrap any subsystem, project beliefs/desires from behavior, mechanical stance demotion | Implemented |
-| — | Composition PoC | Integration tests proving cross-pattern composition (21 seams) | Validated |
+| 12 | Afferent Transducer | Sensory boundary: independent dimension checks, multiple drafts, neuroanatomical routing to pattern-native signals | Implemented |
+| — | Composition PoC | Integration tests proving cross-pattern composition (26 seams) | Validated |
 
-Together these cover the **selection triad** (generate, compete, broadcast), the **temporal dimension** (consolidate), **metacognitive monitoring** (observe), **cooperative error-correction** (cross-check), **neuromodulatory meta-control** (modulate), **narrative identity** (narrate), **modal reasoning** (counterfactual), and **intentional interpretation** (mentalize).
+Together these cover the **selection triad** (generate, compete, broadcast), the **temporal dimension** (consolidate), **metacognitive monitoring** (observe), **cooperative error-correction** (cross-check), **neuromodulatory meta-control** (modulate), **narrative identity** (narrate), **modal reasoning** (counterfactual), **intentional interpretation** (mentalize), and **sensory transduction** (transduce).
 
 ### Composition PoC (validated 2026-02-16)
 
@@ -45,8 +46,13 @@ Proved composition seams across all patterns:
 19. **Intentional Stance → Observer**: stance accuracy as self-report for divergence detection
 20. **Intentional Stance + Counterfactuals**: adapter interprets simulated (counterfactual) behavior
 21. **Intentional Stance wraps Pandemonium**: BehaviorTap over competitive resolution
+22. **Transducer → Dial → Predictive Loop**: arousal drives NE, NE modulates precision
+23. **Transducer → GW**: salience-gated broadcast via appraisalAsBroadcast
+24. **Transducer → Pandemonium**: appraisal modulates demon strengths via appraisalModulatedDemon
+25. **Dial → Transducer**: top-down gain modulation (bidirectional) via attentionGainForDimension
+26. **Transducer → Observer**: drafts as self-reports for divergence detection via draftsAsSelfReport
 
-File: `packages/neuro-patterns/src/lib/composition.spec.ts` (23 tests), 209 total across 11 spec files
+File: `packages/neuro-patterns/src/lib/composition.spec.ts` (28 tests), 268 total across 14 spec files
 
 ## Implemented Patterns (Details)
 
@@ -130,6 +136,18 @@ Implemented and composition-validated. See Current State above.
 - **Composition seams**: stanceAsSelfReport → Observer, adapter interprets simulated (counterfactual) behavior, BehaviorTap wraps Pandemonium/PredictiveLoop/NarrativeSelf
 - **Tests**: 27 tests covering belief inference, desire inference, rationalizer, adapter core, stance demotion, anti-Cartesian enforcement, composition bridges, pattern descriptor
 
+### ~~Pattern #12: Afferent Transducer~~ — DONE
+
+- **Lead framing**: Damasio (somatic marker hypothesis; amygdala-insula-OFC appraisal circuit)
+- **Dennett's condition**: Anti-Cartesian — independent dimension checks (no cross-access), multiple drafts (no Singleton Interpretation), renamed from "Appraisal" to "Afferent" to avoid homuncular connotations
+- **Deutsch's condition**: Dimensions derived from neuroanatomical projection pathways (BLA→VTA=DA, CeA→LC=NE, BLA→NBM=ACh, OFC→DRN=5-HT), making them hard-to-vary. Novel contribution is constraint, not mechanism. Conceded (0→1) after Damasio's anatomical counter-argument.
+- **Core interfaces**: `TransductionCheck<TRaw>`, `AppraisalProfile`, `SignalDraft`, `DraftStrategy`, `AppraisalExpectation<TRaw>`, `AppraisalError`, `InteractionRule`, `TransductionGainHook`, `AppraisalSignals`, `SignalRouter`, `AfferentTransducer<TRaw>`
+- **Factory functions**: `createAfferentTransducer()`, `createDefaultSignalRouter()`, `dualRouteDraftStrategy()`, `goalRelevanceSuppressesArousal()`, `conflictBoostsArousal()`
+- **Composition bridges**: `appraisalAsBroadcast()` (→GW), `appraisalModulatedDemon()` (→Pandemonium), `appraisalToEncodingPriority()` (→Memory), `draftsAsSelfReport()` (→Observer), `attentionGainForDimension()` (Dial↔Transducer bidirectional)
+- **Brain mapping**: Scherer 2009 (CPM), LeDoux 1996 (dual route), Damasio 1994 (somatic markers), Pessoa & Adolphs 2010 (amygdala), Craig 2009 (anterior insula), Ochsner & Gross 2005 (reappraisal), Botvinick et al. 2001 (ACC conflict)
+- **Anti-patterns**: The Appraiser (cross-dimensional access), The Singleton Interpretation (single draft), The Omniscient Sensor (downstream state access), The Comprehending Transducer (monolithic function)
+- **Tests**: 25 tests covering creation, check isolation, profiles, drafts, interaction rules, prediction errors, routing, gain hooks, composition bridges, anti-patterns, stability, pattern descriptor
+
 ## Architectural Principles (Shared Constraints)
 
 1. **Substrate independence** (Deutsch): All memory/knowledge patterns specify transformations, not encodings
@@ -149,6 +167,8 @@ Implemented and composition-validated. See Current State above.
 - [x] Implemented Pattern #10: Repertoire of Counterfactuals (Deutsch lead, 2026-02-16)
 - [x] Implemented Pattern #11: Intentional Stance Adapter (Dennett lead, 2026-02-16)
 - [x] Updated composition tests with Counterfactual and Intentional Stance seams (21 total)
+- [x] Implemented Pattern #12: Afferent Transducer (Damasio lead, 2026-02-18)
+- [x] Updated composition tests with Afferent Transducer seams (26 total)
 
 ## Agent Clarifications on Record
 

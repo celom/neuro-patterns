@@ -9,3 +9,4 @@ export * from './lib/neuromodulatory-dial.js';
 export * from './lib/narrative-self.js';
 export * from './lib/counterfactual-engine.js';
 export * from './lib/intentional-stance.js';
+export * from './lib/afferent-transducer.js';
