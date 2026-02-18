@@ -384,6 +384,17 @@ export function tagCoherence<T>(): CoherenceMetric<T> {
  * Bridge: expose narrative coherence as a SelfReport for the
  * Heterophenomenological Observer.
  *
+ * PRODUCTIVE TENSION: the Narrative Self and Observer are designed
+ * to be in structural opposition. The Narrative Self constructs
+ * coherent stories (potentially suppressing veridical but incoherent
+ * episodes). The Observer audits those stories against behavioral
+ * observations. Neither alone is sufficient: without the Observer,
+ * narrative detaches from reality; without narrative, there is no
+ * self-model to audit. Together they implement imperfect but
+ * functional self-monitoring — analogous to the DMN constructing
+ * narratives while the salience network (anterior insula + dACC)
+ * monitors them for inconsistency.
+ *
  * The narrative's coherence score becomes a self-report that the
  * Observer can compare against external observations of behavioral
  * consistency. Divergence indicates confabulation — the narrative
@@ -520,6 +531,7 @@ export const NARRATIVE_SELF: NeuralPattern<NarrativeSelfParticipants> = {
       'The Autobiographer \u2014 if the editorial strategy interprets content (requires knowledge of T), it becomes a covert homunculus. The anti-Cartesian constraint (pure function of structural properties) prevents this.',
       'Episode boundary sensitivity \u2014 different segmentation strategies can produce dramatically different episode structures from the same traces, making the narrative fragile to segmentation choice.',
       'The narrative is a pattern, not a thing \u2014 this models Dennett\u2019s "center of narrative gravity" as a computational abstraction. It does not address why (or whether) such a pattern gives rise to subjective experience of identity.',
+      'COMPOSITIONAL CONSCIOUSNESS NOTE: the Narrative Self and Heterophenomenological Observer are designed for productive tension — the Narrative Self constructs, the Observer audits. When further composed with Global Workspace (integration), Counterfactual Engine (hypothetical reasoning), and Intentional Stance (mental state attribution), the resulting system exhibits most functional properties that consciousness theories attempt to explain. Whether such composition constitutes consciousness, or merely a functional analog, is a genuinely open question this catalog does not resolve.',
     ],
   },
   knownUses: [

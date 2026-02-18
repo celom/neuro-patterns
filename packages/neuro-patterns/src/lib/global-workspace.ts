@@ -84,7 +84,7 @@ export const GLOBAL_WORKSPACE: NeuralPattern<GlobalWorkspaceParticipants> = {
   intent:
     'Coordinate multiple specialist processors by having them compete for access to a shared workspace; the winning broadcast is disseminated to all other specialists.',
   motivation:
-    'Cognition involves many parallel, specialized modules that need to share information selectively. Rather than connecting every module to every other, a global workspace provides a bottleneck where the most salient information wins broadcast access, enabling flexible integration without combinatorial wiring.',
+    'N specialists with direct interconnections require O(N\u00b2) communication channels — a combinatorial explosion that is biologically implausible and architecturally fragile. A serial bottleneck reduces this to O(N) at the cost of serialization: each specialist needs only one connection (to the workspace), and the workspace broadcasts to all. The bottleneck is not a limitation but a design feature — it forces salience-based prioritization, ensuring that only the most informative signal occupies the shared channel at any time. This is the minimal architecture for flexible information integration without combinatorial wiring. Maps to the prefrontal-parietal "ignition" network described in Global Neuronal Workspace theory (Baars 1988; Dehaene, Kerszberg & Changeux 1998; Dehaene & Changeux 2011).',
   participants: {
     specialist: {
       name: 'Specialist',
@@ -122,6 +122,7 @@ export const GLOBAL_WORKSPACE: NeuralPattern<GlobalWorkspaceParticipants> = {
       'Specialists with consistently low salience may be starved of workspace access.',
       'Broadcast semantics must be general enough for all specialists to interpret.',
       'The broadcast mechanism models information access and routing — making content globally available for processing — but does not address phenomenal experience. Systems implementing this pattern achieve flexible information sharing, not consciousness.',
+      'COMPOSITIONAL CONSCIOUSNESS NOTE: when composed with Observer (divergence detection), Narrative Self (identity construction), Counterfactual Engine (hypothetical reasoning), and Intentional Stance (mental state attribution), the resulting system exhibits most functional properties that consciousness theories attempt to explain. Whether such composition constitutes consciousness, or merely a functional analog, is a genuinely open question this catalog does not resolve.',
     ],
   },
   knownUses: [

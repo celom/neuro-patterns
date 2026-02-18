@@ -125,7 +125,7 @@ export const PANDEMONIUM: NeuralPattern<PandemoniumParticipants> = {
   intent:
     'Organize processing as a collection of independent competing specialists (demons) whose outputs are resolved through lateral inhibition into a coherent response.',
   motivation:
-    'Many cognitive and neural processes operate through parallel competition rather than serial pipelines. By letting multiple independent processors race and selecting winners through inhibition, the system achieves fast, robust, and naturally attention-like behavior without centralized control.',
+    'Competition is the minimal architecture for flexible resource allocation under uncertainty. When the system cannot know in advance which specialist will be right for a given input, it must run all candidates and let their outputs compete. A serial pipeline commits to a fixed processing order; a parallel-with-competition architecture defers commitment until evidence (bid strengths) is available. Lateral inhibition resolves the competition without a central arbiter — the architecture is intrinsically anti-Cartesian. This maps to GABAergic lateral inhibition in cortical columns and the basal ganglia direct/indirect pathway for action selection (Shadlen & Newsome 2001; Mink 1996).',
   participants: {
     demon: {
       name: 'Demon',

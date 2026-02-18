@@ -59,6 +59,15 @@ export interface StancePrediction<T> {
  * on the wrapped system. BehaviorTap is the enforcement point.
  * Remove the adapter, behavior is unchanged.
  *
+ * ARCHITECTURAL GUARANTEE: the read-only constraint is enforced
+ * at the interface level (no mutative methods exposed), not at
+ * the runtime level. TypeScript's type system cannot enforce
+ * referential transparency — nothing prevents a careless
+ * implementer from closing over a mutable reference inside
+ * observe() and producing side effects. This is a social
+ * contract backed by type discipline, not a mechanical barrier.
+ * Implementations MUST ensure observe() is side-effect-free.
+ *
  * Maps to STS action understanding (Pelphrey et al. 2004).
  */
 export interface BehaviorTap<T> {
@@ -473,6 +482,7 @@ export const INTENTIONAL_STANCE_ADAPTER: NeuralPattern<IntentionalStanceParticip
         'OVER-MENTALIZER: wrapping simple systems that do not benefit from intentional interpretation wastes resources.',
         'BELIEF REIFIER: persisting beliefs beyond their behavioral evidence produces stale attributions.',
         'STANCE-DEPENDENT CONTROLLER: if adapter predictions feed back as system inputs, the adapter becomes part of the causal chain rather than an interpretive overlay.',
+        'ARCHITECTURAL GUARANTEE LIMIT: the BehaviorTap read-only constraint is enforced at the type level (no mutative methods), not at the runtime level. TypeScript cannot enforce referential transparency — implementers must ensure observe() produces no side effects. The anti-Cartesian invariant is a social contract backed by type discipline, not a mechanical barrier.',
       ],
     },
 

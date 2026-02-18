@@ -505,7 +505,7 @@ describe('Heterophenomenological Observer', () => {
       );
       expect(HETEROPHENOMENOLOGICAL_OBSERVER.collaborations).toHaveLength(5);
       expect(HETEROPHENOMENOLOGICAL_OBSERVER.consequences.benefits).toHaveLength(5);
-      expect(HETEROPHENOMENOLOGICAL_OBSERVER.consequences.liabilities).toHaveLength(5);
+      expect(HETEROPHENOMENOLOGICAL_OBSERVER.consequences.liabilities).toHaveLength(6);
       expect(HETEROPHENOMENOLOGICAL_OBSERVER.knownUses).toHaveLength(5);
     });
 

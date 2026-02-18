@@ -307,6 +307,7 @@ export const HETEROPHENOMENOLOGICAL_OBSERVER: NeuralPattern<Heterophenomenologic
         'The Observer cannot detect pathologies that manifest identically in both self-reports and observations \u2014 it is blind to consistent delusions.',
         'Modulation feedback can create oscillatory instability if adjustment magnitude is not properly damped.',
         'The Observer models divergence detection, not phenomenal consciousness. It implements Dennett\'s heterophenomenological methodology, not the explanandum.',
+        'COMPOSITIONAL CONSCIOUSNESS NOTE: the Observer is designed to operate in productive tension with the Narrative Self — the Narrative Self constructs coherent stories, the Observer audits them for consistency with behavior. Neither alone is sufficient. Together they implement the kind of self-monitoring that prevents narrative from completely detaching from reality, though the audit is imperfect. When further composed with Global Workspace, Counterfactual Engine, and Intentional Stance, the resulting system exhibits most functional properties that consciousness theories attempt to explain.',
       ],
     },
     knownUses: [

@@ -4,7 +4,18 @@ import type { NeuralPattern } from './neural-pattern.js';
 // Core types
 // ---------------------------------------------------------------------------
 
-/** The four ascending modulatory channels. */
+/**
+ * The four ascending modulatory channels.
+ *
+ * ARCHITECTURAL NOTE: the existence of multiple interacting channels
+ * is load-bearing (a single channel cannot model cross-channel
+ * dynamics like DA-NE reciprocal inhibition). The specific number
+ * four and the specific identities (DA/NE/ACh/5-HT) are empirically
+ * motivated by well-characterized ascending modulatory systems, but
+ * are not architecturally necessary — a three- or five-channel Dial
+ * would be structurally identical. The DialController iterates over
+ * the CHANNELS array and is agnostic to its length.
+ */
 export type ModulatorChannel =
   | 'dopamine'
   | 'norepinephrine'
@@ -519,6 +530,7 @@ export const NEUROMODULATORY_DIAL: NeuralPattern<NeuromodulatoryDialParticipants
         'Cascade instability \u2014 cross-channel interactions could theoretically produce runaway feedback. Mitigated by single-pass resolution (no iteration) and homeostatic drift.',
         'Gain collapse \u2014 if all channels sit at their homeostatic set-points with no drives, the system loses adaptive flexibility. Requires external perturbation (e.g., Observer divergence signals) to maintain engagement.',
         'The controller is a mechanical gain loop, not a decision-maker. It models neuromodulatory dynamics, not the phenomenology of mood or arousal.',
+        'CHANNEL COUNT NOTE: the four-channel structure (DA/NE/ACh/5-HT) is empirically motivated by well-characterized ascending modulatory systems but is not architecturally load-bearing. The DialController is agnostic to channel count — a three- or five-channel variant would be structurally identical. What IS load-bearing is the existence of multiple interacting channels (enabling cross-channel dynamics) and the tonic/phasic duality within each.',
       ],
     },
     knownUses: [
