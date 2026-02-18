@@ -1,18 +1,23 @@
 import { render } from '@testing-library/react';
-
 import App from './app';
+import { TarsProvider } from '../pipeline/tars-provider';
 
 describe('App', () => {
   it('should render successfully', () => {
-    const { baseElement } = render(<App />);
+    const { baseElement } = render(
+      <TarsProvider>
+        <App />
+      </TarsProvider>
+    );
     expect(baseElement).toBeTruthy();
   });
 
-  it('should have a greeting as the title', () => {
-    const { getAllByText } = render(<App />);
-    expect(
-      getAllByText(new RegExp('Welcome @neuro-patterns/demo-tars', 'gi'))
-        .length > 0,
-    ).toBeTruthy();
+  it('should show TARS header', () => {
+    const { getAllByText } = render(
+      <TarsProvider>
+        <App />
+      </TarsProvider>
+    );
+    expect(getAllByText(/TARS/i).length).toBeGreaterThan(0);
   });
 });

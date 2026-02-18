@@ -1,4 +1,103 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
-/* You can add global styles to this file, and also import other style files */
+@import 'tailwindcss';
+
+@theme {
+  /* TARS monolith — warm gray / amber palette */
+  --color-tars-primary: oklch(0.85 0.02 60);
+  --color-tars-accent: oklch(0.75 0.12 60);
+  --color-tars-active: oklch(0.80 0.18 55);
+  --color-tars-dim: oklch(0.45 0.02 60);
+
+  /* Backgrounds — dark utilitarian */
+  --color-bg-primary: oklch(0.12 0.005 240);
+  --color-bg-panel: oklch(0.16 0.005 240);
+  --color-bg-card: oklch(0.20 0.005 240);
+  --color-bg-input: oklch(0.10 0.005 240);
+
+  /* Text */
+  --color-text-primary: oklch(0.85 0.01 60);
+  --color-text-secondary: oklch(0.55 0.01 60);
+  --color-text-dim: oklch(0.38 0.01 60);
+
+  /* Status */
+  --color-status-nominal: oklch(0.65 0.15 145);
+  --color-status-alert: oklch(0.75 0.18 55);
+  --color-status-error: oklch(0.55 0.25 25);
+  --color-status-surprise: oklch(0.65 0.20 280);
+
+  /* Neuromodulatory channels */
+  --color-ch-da: oklch(0.60 0.20 280);
+  --color-ch-ne: oklch(0.65 0.25 40);
+  --color-ch-ach: oklch(0.70 0.15 200);
+  --color-ch-5ht: oklch(0.65 0.20 145);
+
+  /* Demon strategy colors */
+  --color-demon-direct: oklch(0.75 0.12 60);
+  --color-demon-humor: oklch(0.65 0.18 280);
+  --color-demon-clarify: oklch(0.70 0.15 200);
+  --color-demon-recall: oklch(0.65 0.20 145);
+  --color-demon-challenge: oklch(0.55 0.25 25);
+
+  /* Borders */
+  --color-border: oklch(0.25 0.01 240);
+  --color-border-accent: oklch(0.35 0.05 60);
+}
+
+@keyframes tars-pulse {
+  0%, 100% {
+    opacity: 0.4;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes tars-cursor {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
+body {
+  background-color: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  font-family: 'SF Mono', 'Fira Code', 'Menlo', monospace;
+  margin: 0;
+  overflow: hidden;
+}
+
+#root {
+  height: 100vh;
+  width: 100vw;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border-radius: 2px;
+}
+
+/* Input styling */
+input[type='range'] {
+  appearance: none;
+  background: var(--color-bg-card);
+  height: 4px;
+  border-radius: 2px;
+  cursor: pointer;
+}
+input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--color-tars-accent);
+  cursor: pointer;
+}
