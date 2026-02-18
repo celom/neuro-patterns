@@ -29,7 +29,7 @@ Return ONLY a JSON object (no markdown, no explanation outside JSON):
     "dialDrives": [ { "channel": "...", "magnitude": <number> } ] or omit,
     "metaInstruction": "..." or omit
   },
-  "reasoning": "<1-2 sentence explanation of your analysis>"
+  "reasoning": "<1-2 extremely concisive sentence explanation of your analysis>"
 }`;
 
 const INNER_VOICE_POST_PROMPT = `You are the internal cognitive controller for an AI system called TARS. You evaluate how well TARS responded to the user and recommend adjustments for the next turn.
@@ -104,9 +104,8 @@ function tarsApiPlugin(): Plugin {
         try {
           const client = new Anthropic({ apiKey: anthropicApiKey });
 
-          const systemPrompt = phase === 'post'
-            ? INNER_VOICE_POST_PROMPT
-            : INNER_VOICE_PRE_PROMPT;
+          const systemPrompt =
+            phase === 'post' ? INNER_VOICE_POST_PROMPT : INNER_VOICE_PRE_PROMPT;
 
           const result = await client.messages.create({
             model: 'claude-haiku-4-5-20251001',
@@ -117,7 +116,7 @@ function tarsApiPlugin(): Plugin {
 
           const text = result.content
             .filter((b): b is Anthropic.TextBlock => b.type === 'text')
-            .map(b => b.text)
+            .map((b) => b.text)
             .join('');
 
           // Extract JSON from response (handles markdown code blocks)

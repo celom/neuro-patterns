@@ -407,8 +407,9 @@ export function createTarsPipeline(): TarsPipeline {
       const adj = innerVoice.adjustments;
 
       if (adj.personalityTargets) {
+        const validParams = Object.keys(PERSONALITY_DEFAULTS);
         for (const [param, value] of Object.entries(adj.personalityTargets)) {
-          if (value !== undefined) {
+          if (value !== undefined && validParams.includes(param)) {
             personality[param as TarsPersonalityParam] = Math.max(0, Math.min(100, value));
           }
         }
@@ -427,12 +428,14 @@ export function createTarsPipeline(): TarsPipeline {
 
       if (adj.dialDrives) {
         for (const drive of adj.dialDrives) {
-          dial.drive({
-            channel: drive.channel as ModulatorChannel,
-            magnitude: drive.magnitude,
-            mode: 'phasic',
-            source: 'inner-voice-pre',
-          });
+          if (CHANNELS.includes(drive.channel as ModulatorChannel)) {
+            dial.drive({
+              channel: drive.channel as ModulatorChannel,
+              magnitude: drive.magnitude,
+              mode: 'phasic',
+              source: 'inner-voice-pre',
+            });
+          }
         }
       }
     }
@@ -604,8 +607,9 @@ export function createTarsPipeline(): TarsPipeline {
     // Apply inner voice post-adjustments
     if (innerVoice?.adjustments) {
       if (innerVoice.adjustments.personalityTargets) {
+        const validParams = Object.keys(PERSONALITY_DEFAULTS);
         for (const [param, value] of Object.entries(innerVoice.adjustments.personalityTargets)) {
-          if (value !== undefined) {
+          if (value !== undefined && validParams.includes(param)) {
             personality[param as TarsPersonalityParam] = Math.max(0, Math.min(100, value));
           }
         }
@@ -613,12 +617,14 @@ export function createTarsPipeline(): TarsPipeline {
       }
       if (innerVoice.adjustments.dialDrives) {
         for (const drive of innerVoice.adjustments.dialDrives) {
-          dial.drive({
-            channel: drive.channel as ModulatorChannel,
-            magnitude: drive.magnitude,
-            mode: 'phasic',
-            source: 'inner-voice-post',
-          });
+          if (CHANNELS.includes(drive.channel as ModulatorChannel)) {
+            dial.drive({
+              channel: drive.channel as ModulatorChannel,
+              magnitude: drive.magnitude,
+              mode: 'phasic',
+              source: 'inner-voice-post',
+            });
+          }
         }
       }
     }
