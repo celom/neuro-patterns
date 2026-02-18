@@ -189,6 +189,7 @@ export interface TarsState {
   lastPreProcess: PreProcessResult | null;
   lastPostProcess: PostProcessResult | null;
   lastSystemPrompt: string | null;
+  lastApiMessages: Array<{ role: 'user' | 'assistant'; content: string }> | null;
   personality: Record<TarsPersonalityParam, number>;
   sessionStart: number;
   messageCount: number;
@@ -208,6 +209,7 @@ export type TarsAction =
   | { type: 'INNER_VOICE_PRE_START' }
   | { type: 'INNER_VOICE_PRE_COMPLETE'; reasoning: string; latencyMs: number }
   | { type: 'PRE_PROCESSED'; result: PreProcessResult }
+  | { type: 'API_MESSAGES_CAPTURED'; systemPrompt: string; messages: Array<{ role: 'user' | 'assistant'; content: string }> }
   | { type: 'TARS_RESPONSE_START' }
   | { type: 'TARS_RESPONSE_CHUNK'; chunk: string }
   | { type: 'TARS_RESPONSE_COMPLETE'; message: ChatMessage }

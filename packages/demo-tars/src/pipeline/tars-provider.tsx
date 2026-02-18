@@ -175,6 +175,8 @@ export function TarsProvider({ children }: { children: ReactNode }) {
         { role: 'user' as const, content: trimmed },
       ];
 
+      dispatch({ type: 'API_MESSAGES_CAPTURED', systemPrompt, messages: apiMessages });
+
       let fullResponse = '';
       for await (const chunk of streamChat(apiMessages, systemPrompt)) {
         fullResponse += chunk;
