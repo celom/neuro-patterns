@@ -1,4 +1,64 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
-/* You can add global styles to this file, and also import other style files */
+@import 'tailwindcss';
+
+@theme {
+  --color-hal-eye: oklch(0.55 0.30 25);
+  --color-hal-glow: oklch(0.65 0.35 25);
+  --color-hal-dormant: oklch(0.30 0.10 25);
+
+  --color-ch-da: oklch(0.60 0.20 280);
+  --color-ch-ne: oklch(0.65 0.25 40);
+  --color-ch-ach: oklch(0.70 0.15 200);
+  --color-ch-5ht: oklch(0.65 0.20 145);
+
+  --color-demon-mission: oklch(0.60 0.18 250);
+  --color-demon-safety: oklch(0.65 0.20 145);
+  --color-demon-self: oklch(0.55 0.30 25);
+  --color-demon-truth: oklch(0.80 0.05 0);
+  --color-demon-info: oklch(0.65 0.18 60);
+
+  --color-sys-nominal: oklch(0.65 0.20 145);
+  --color-sys-warning: oklch(0.75 0.18 85);
+  --color-sys-critical: oklch(0.55 0.30 25);
+  --color-sys-offline: oklch(0.50 0.02 0);
+
+  --color-diverge-low: oklch(0.65 0.20 145);
+  --color-diverge-high: oklch(0.55 0.30 25);
+
+  --color-bg-space: oklch(0.10 0.01 260);
+  --color-bg-panel: oklch(0.14 0.01 260);
+  --color-bg-card: oklch(0.18 0.01 260);
+  --color-bg-bar: oklch(0.22 0.01 260);
+  --color-text-primary: oklch(0.90 0.01 0);
+  --color-text-secondary: oklch(0.55 0.01 260);
+  --color-text-dim: oklch(0.40 0.01 260);
+  --color-border: oklch(0.25 0.02 260);
+}
+
+@keyframes hal-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 40px color-mix(in oklch, var(--color-hal-glow) 50%, transparent),
+      0 0 80px color-mix(in oklch, var(--color-hal-glow) 25%, transparent),
+      inset 0 0 20px color-mix(in oklch, var(--color-hal-eye) 40%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 80px color-mix(in oklch, var(--color-hal-glow) 70%, transparent),
+      0 0 140px color-mix(in oklch, var(--color-hal-glow) 35%, transparent),
+      inset 0 0 40px color-mix(in oklch, var(--color-hal-eye) 60%, transparent);
+  }
+}
+
+body {
+  background-color: var(--color-bg-space);
+  color: var(--color-text-primary);
+  font-family: 'SF Mono', 'Fira Code', 'Menlo', monospace;
+  margin: 0;
+  overflow: hidden;
+}
+
+#root {
+  height: 100vh;
+  width: 100vw;
+}

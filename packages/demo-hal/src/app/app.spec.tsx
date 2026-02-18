@@ -8,11 +8,8 @@ describe('App', () => {
     expect(baseElement).toBeTruthy();
   });
 
-  it('should have a greeting as the title', () => {
-    const { getAllByText } = render(<App />);
-    expect(
-      getAllByText(new RegExp('Welcome @neuro-patterns/demo-hal', 'gi'))
-        .length > 0,
-    ).toBeTruthy();
+  it('should display HAL 9000 title', () => {
+    const { getByText } = render(<App />);
+    expect(getByText('HAL 9000')).toBeTruthy();
   });
 });
