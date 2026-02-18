@@ -10,6 +10,8 @@ import { tarsReducer, INITIAL_STATE } from './tars-reducer';
 import { createTarsPipeline, type TarsPipeline } from './create-tars-pipeline';
 import { saveSession, loadSession, clearSession } from './persistence';
 import { streamChat, type ChatRequestMessage } from '../ai/ai-client';
+import { getInnerVoicePreAnalysis, getInnerVoicePostEvaluation } from '../ai/inner-voice-client';
+import type { InnerVoicePreResponse, InnerVoicePostResponse } from '../ai/inner-voice-types';
 import type { TarsPersonalityParam, ChatMessage } from '../domain/types';
 
 export function TarsProvider({ children }: { children: ReactNode }) {
@@ -66,7 +68,7 @@ export function TarsProvider({ children }: { children: ReactNode }) {
     }
   }, [state.messageCount, state.phase]);
 
-  // --- Send message: pre-process → AI stream → post-process ---
+  // --- Send message: inner voice → pre-process → AI stream → inner voice → post-process ---
   const sendMessage = useCallback(async (text: string) => {
     if (sendingRef.current) return;
     sendingRef.current = true;
@@ -93,9 +95,43 @@ export function TarsProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'USER_MESSAGE', message: userMessage });
 
     try {
-      // Phase 1: Pre-process
       const conversationLength = state.messages.filter(m => m.role === 'user').length + 1;
-      const preResult = pipeline.preProcess(trimmed, conversationLength);
+
+      // Phase 0: Inner Voice Pre-Analysis
+      dispatch({ type: 'INNER_VOICE_PRE_START' });
+      let innerVoicePre: InnerVoicePreResponse | undefined;
+      const preStart = Date.now();
+      try {
+        const stageStates = pipeline.getStageStates();
+        const recentMessages = state.messages.slice(-6).map(m => ({
+          role: m.role === 'tars' ? 'assistant' : 'user',
+          content: m.content,
+        }));
+
+        innerVoicePre = await getInnerVoicePreAnalysis({
+          userMessage: trimmed,
+          conversationLength,
+          recentMessages,
+          currentPersonality: pipeline.getPersonality(),
+          currentDialState: stageStates.dial.channels,
+          narrativeSummary: stageStates.narrative?.summary ?? '',
+        });
+        dispatch({
+          type: 'INNER_VOICE_PRE_COMPLETE',
+          reasoning: innerVoicePre.reasoning,
+          latencyMs: Date.now() - preStart,
+        });
+      } catch (err) {
+        console.warn('[inner-voice] Pre-analysis failed, using heuristics:', err);
+        dispatch({
+          type: 'INNER_VOICE_PRE_COMPLETE',
+          reasoning: 'Fallback: heuristic analysis (inner voice unavailable)',
+          latencyMs: Date.now() - preStart,
+        });
+      }
+
+      // Phase 1: Pre-process (with inner voice results if available)
+      const preResult = pipeline.preProcess(trimmed, conversationLength, innerVoicePre);
       dispatch({ type: 'PRE_PROCESSED', result: preResult });
 
       // Phase 2: AI call (streaming)
@@ -153,8 +189,34 @@ export function TarsProvider({ children }: { children: ReactNode }) {
       };
       dispatch({ type: 'TARS_RESPONSE_COMPLETE', message: tarsMessage });
 
-      // Phase 3: Post-process
-      const postResult = pipeline.postProcess(trimmed, fullResponse);
+      // Phase 2.5: Inner Voice Post-Evaluation
+      dispatch({ type: 'INNER_VOICE_POST_START' });
+      let innerVoicePost: InnerVoicePostResponse | undefined;
+      const postStart = Date.now();
+      try {
+        innerVoicePost = await getInnerVoicePostEvaluation({
+          userMessage: trimmed,
+          tarsResponse: fullResponse,
+          strategy: preResult.strategy,
+          preReasoning: innerVoicePre?.reasoning ?? 'heuristic fallback',
+          currentDialState: pipeline.getStageStates().dial.channels,
+        });
+        dispatch({
+          type: 'INNER_VOICE_POST_COMPLETE',
+          reasoning: innerVoicePost.reasoning,
+          latencyMs: Date.now() - postStart,
+        });
+      } catch (err) {
+        console.warn('[inner-voice] Post-evaluation failed, using heuristics:', err);
+        dispatch({
+          type: 'INNER_VOICE_POST_COMPLETE',
+          reasoning: 'Fallback: heuristic evaluation (inner voice unavailable)',
+          latencyMs: Date.now() - postStart,
+        });
+      }
+
+      // Phase 3: Post-process (with inner voice results if available)
+      const postResult = pipeline.postProcess(trimmed, fullResponse, innerVoicePost);
       dispatch({ type: 'POST_PROCESSED', result: postResult });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unknown error';

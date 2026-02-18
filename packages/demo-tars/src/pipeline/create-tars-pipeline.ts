@@ -7,8 +7,9 @@ import type {
   PostProcessResult,
 } from '../domain/types';
 import { DEMON_LABELS, PERSONALITY_DEFAULTS, PERSONALITY_TO_CHANNEL } from '../domain/types';
-import { createTarsDemons, type TarsDemon } from '../domain/demons';
+import { createTarsDemons, DEMON_INITIAL_STRENGTHS, type TarsDemon } from '../domain/demons';
 import { assembleSystemPrompt } from '../domain/tars-personality';
+import type { InnerVoicePreResponse, InnerVoicePostResponse } from '../ai/inner-voice-types';
 import {
   createRepertoire,
   weightedAverageCrossCheck,
@@ -81,8 +82,8 @@ import {
 // ---------------------------------------------------------------------------
 
 export interface TarsPipeline {
-  preProcess(userText: string, conversationLength: number): PreProcessResult;
-  postProcess(userText: string, tarsResponse: string): PostProcessResult;
+  preProcess(userText: string, conversationLength: number, innerVoice?: InnerVoicePreResponse): PreProcessResult;
+  postProcess(userText: string, tarsResponse: string, innerVoice?: InnerVoicePostResponse): PostProcessResult;
   consolidate(): void;
   getStageStates(): TarsStageStates;
   driveChannel(channel: ModulatorChannel, magnitude: number, source: string): void;
@@ -400,10 +401,45 @@ export function createTarsPipeline(): TarsPipeline {
   // PRE-PROCESS: analyze user message, select response strategy
   // ==========================================================================
 
-  function preProcess(userText: string, conversationLength: number): PreProcessResult {
+  function preProcess(userText: string, conversationLength: number, innerVoice?: InnerVoicePreResponse): PreProcessResult {
+    // --- 0. Apply inner voice adjustments (if available) ---
+    if (innerVoice?.adjustments) {
+      const adj = innerVoice.adjustments;
+
+      if (adj.personalityTargets) {
+        for (const [param, value] of Object.entries(adj.personalityTargets)) {
+          if (value !== undefined) {
+            personality[param as TarsPersonalityParam] = Math.max(0, Math.min(100, value));
+          }
+        }
+        syncPersonalityToDial();
+      }
+
+      if (adj.demonMultipliers) {
+        for (const [demonId, multiplier] of Object.entries(adj.demonMultipliers)) {
+          const demon = tarsDemons.find(d => d.id === demonId);
+          const initial = DEMON_INITIAL_STRENGTHS[demonId];
+          if (demon && multiplier !== undefined && initial !== undefined) {
+            demon.setBaseStrength(Math.max(5, Math.min(100, initial * multiplier)));
+          }
+        }
+      }
+
+      if (adj.dialDrives) {
+        for (const drive of adj.dialDrives) {
+          dial.drive({
+            channel: drive.channel as ModulatorChannel,
+            magnitude: drive.magnitude,
+            mode: 'phasic',
+            source: 'inner-voice-pre',
+          });
+        }
+      }
+    }
+
     // --- 1. Repertoire cross-check ---
     const crossCheck = repertoire.crossCheck(userText);
-    const analysis = analyzeMessage(userText);
+    const analysis = innerVoice ? innerVoice.analysis : analyzeMessage(userText);
     const memberOutputs = [
       { id: 'topic-classifier', reading: analysis.topic, weight: 1 },
       { id: 'sentiment-analyzer', reading: (analysis.sentiment + 100) / 2, weight: 1 },
@@ -464,8 +500,9 @@ export function createTarsPipeline(): TarsPipeline {
 
     // --- 7. Build system prompt modifiers ---
     const strategy = winnerId ?? 'direct-answer';
+    const metaInstruction = innerVoice?.adjustments?.metaInstruction;
     const systemPromptModifiers = {
-      systemPrompt: assembleSystemPrompt(personality, strategy, lastNarrativeSummary),
+      systemPrompt: assembleSystemPrompt(personality, strategy, lastNarrativeSummary, metaInstruction),
     };
 
     // Boost TARS confidence based on strategy clarity
@@ -553,9 +590,38 @@ export function createTarsPipeline(): TarsPipeline {
   // POST-PROCESS: evaluate response, update models, generate counterfactuals
   // ==========================================================================
 
-  function postProcess(userText: string, tarsResponse: string): PostProcessResult {
-    const responseAnalysis = analyzeMessage(tarsResponse);
-    const actualScore = responseAnalysis.topic;
+  function postProcess(userText: string, tarsResponse: string, innerVoice?: InnerVoicePostResponse): PostProcessResult {
+    // Use inner voice quality assessment if available, else heuristic
+    const actualScore = innerVoice
+      ? innerVoice.responseQuality
+      : analyzeMessage(tarsResponse).topic;
+
+    // Apply inner voice confidence if available
+    if (innerVoice) {
+      tarsClaimedConfidence = innerVoice.estimatedConfidence;
+    }
+
+    // Apply inner voice post-adjustments
+    if (innerVoice?.adjustments) {
+      if (innerVoice.adjustments.personalityTargets) {
+        for (const [param, value] of Object.entries(innerVoice.adjustments.personalityTargets)) {
+          if (value !== undefined) {
+            personality[param as TarsPersonalityParam] = Math.max(0, Math.min(100, value));
+          }
+        }
+        syncPersonalityToDial();
+      }
+      if (innerVoice.adjustments.dialDrives) {
+        for (const drive of innerVoice.adjustments.dialDrives) {
+          dial.drive({
+            channel: drive.channel as ModulatorChannel,
+            magnitude: drive.magnitude,
+            mode: 'phasic',
+            source: 'inner-voice-post',
+          });
+        }
+      }
+    }
 
     // --- 1. Prediction error ---
     const predState = predictor.getState();
@@ -642,9 +708,11 @@ export function createTarsPipeline(): TarsPipeline {
       ? `Session: ${traceCount} exchanges processed. Prediction bias: ${predictor.getState().bias.toFixed(2)}. User stance: ${userStance.currentStance()}.`
       : '';
 
-    const narrativeCoherence = narrativeState.trajectory.length > 0
-      ? Math.max(0.1, 1 - predictionError / 100)
-      : 1;
+    const narrativeCoherence = innerVoice
+      ? innerVoice.narrativeCoherence
+      : (narrativeState.trajectory.length > 0
+        ? Math.max(0.1, 1 - predictionError / 100)
+        : 1);
 
     // Narrative coherence → 5-HT
     dial.drive({

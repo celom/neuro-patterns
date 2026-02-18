@@ -30,6 +30,18 @@ export function createTarsDemon(
 }
 
 // ---------------------------------------------------------------------------
+// Initial demon strengths (exported for inner voice multiplier baseline)
+// ---------------------------------------------------------------------------
+
+export const DEMON_INITIAL_STRENGTHS: Record<string, number> = {
+  'direct-answer': 80,
+  'humor-deflect': 40,
+  'clarify-question': 30,
+  'reference-prior': 20,
+  'challenge-premise': 25,
+};
+
+// ---------------------------------------------------------------------------
 // The 5 competing response strategies
 // ---------------------------------------------------------------------------
 

@@ -1,4 +1,5 @@
 import { useTars } from '../pipeline/use-tars';
+import { InnerVoiceStage } from './stages/inner-voice-stage';
 import { RepertoireStage } from './stages/repertoire-stage';
 import { PandemoniumStage } from './stages/pandemonium-stage';
 import { PredictionStage } from './stages/prediction-stage';
@@ -67,6 +68,7 @@ export function CognitiveDashboard() {
         Cognitive Pipeline
       </div>
 
+      <InnerVoiceStage />
       <RepertoireStage data={s.repertoire} />
       <PandemoniumStage data={s.pandemonium} />
       <WorkspaceStage data={s.workspace} />

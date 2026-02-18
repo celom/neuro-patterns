@@ -16,6 +16,10 @@ export const INITIAL_STATE: TarsState = {
   sessionStart: Date.now(),
   messageCount: 0,
   error: null,
+  innerVoicePreReasoning: null,
+  innerVoicePostReasoning: null,
+  innerVoicePreLatencyMs: 0,
+  innerVoicePostLatencyMs: 0,
 };
 
 export function tarsReducer(state: TarsState, action: TarsAction): TarsState {
@@ -27,6 +31,16 @@ export function tarsReducer(state: TarsState, action: TarsAction): TarsState {
         phase: 'pre-processing',
         messageCount: state.messageCount + 1,
         error: null,
+      };
+
+    case 'INNER_VOICE_PRE_START':
+      return { ...state, phase: 'inner-voice-pre' };
+
+    case 'INNER_VOICE_PRE_COMPLETE':
+      return {
+        ...state,
+        innerVoicePreReasoning: action.reasoning,
+        innerVoicePreLatencyMs: action.latencyMs,
       };
 
     case 'PRE_PROCESSED':
@@ -57,6 +71,16 @@ export function tarsReducer(state: TarsState, action: TarsAction): TarsState {
         ...state,
         messages: [...state.messages, action.message],
         streamingContent: '',
+      };
+
+    case 'INNER_VOICE_POST_START':
+      return { ...state, phase: 'inner-voice-post' };
+
+    case 'INNER_VOICE_POST_COMPLETE':
+      return {
+        ...state,
+        innerVoicePostReasoning: action.reasoning,
+        innerVoicePostLatencyMs: action.latencyMs,
       };
 
     case 'POST_PROCESSED':

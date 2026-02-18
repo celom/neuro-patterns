@@ -179,7 +179,7 @@ export interface TarsStageStates {
 // Reducer State
 // ---------------------------------------------------------------------------
 
-export type TarsPhase = 'idle' | 'pre-processing' | 'streaming' | 'post-processing';
+export type TarsPhase = 'idle' | 'inner-voice-pre' | 'pre-processing' | 'streaming' | 'inner-voice-post' | 'post-processing';
 
 export interface TarsState {
   messages: ChatMessage[];
@@ -193,6 +193,10 @@ export interface TarsState {
   sessionStart: number;
   messageCount: number;
   error: string | null;
+  innerVoicePreReasoning: string | null;
+  innerVoicePostReasoning: string | null;
+  innerVoicePreLatencyMs: number;
+  innerVoicePostLatencyMs: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -201,10 +205,14 @@ export interface TarsState {
 
 export type TarsAction =
   | { type: 'USER_MESSAGE'; message: ChatMessage }
+  | { type: 'INNER_VOICE_PRE_START' }
+  | { type: 'INNER_VOICE_PRE_COMPLETE'; reasoning: string; latencyMs: number }
   | { type: 'PRE_PROCESSED'; result: PreProcessResult }
   | { type: 'TARS_RESPONSE_START' }
   | { type: 'TARS_RESPONSE_CHUNK'; chunk: string }
   | { type: 'TARS_RESPONSE_COMPLETE'; message: ChatMessage }
+  | { type: 'INNER_VOICE_POST_START' }
+  | { type: 'INNER_VOICE_POST_COMPLETE'; reasoning: string; latencyMs: number }
   | { type: 'POST_PROCESSED'; result: PostProcessResult }
   | { type: 'SET_PERSONALITY'; param: TarsPersonalityParam; value: number }
   | { type: 'RESTORE_SESSION'; messages: ChatMessage[]; personality: Record<TarsPersonalityParam, number>; sessionStart: number }

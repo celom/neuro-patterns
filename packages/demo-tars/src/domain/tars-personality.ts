@@ -92,7 +92,8 @@ export function buildStrategyModifier(strategy: string): string {
 export function assembleSystemPrompt(
   personality: Record<TarsPersonalityParam, number>,
   strategy: string,
-  narrativeSummary?: string
+  narrativeSummary?: string,
+  metaInstruction?: string
 ): string {
   const modifiers = buildPersonalityModifiers(personality);
   const strategyMod = buildStrategyModifier(strategy);
@@ -110,6 +111,10 @@ export function assembleSystemPrompt(
 
   if (narrativeSummary) {
     parts.push('', '## Session Context', narrativeSummary);
+  }
+
+  if (metaInstruction) {
+    parts.push('', '## Cognitive Controller Note', metaInstruction);
   }
 
   return parts.join('\n');

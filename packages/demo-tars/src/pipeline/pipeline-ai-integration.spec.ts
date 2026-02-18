@@ -177,11 +177,11 @@ describe('Pattern → AI integration', () => {
 
     it('narrative summary appears in next system prompt after exchanges', () => {
       // First exchange — no narrative yet
-      const pre1 = pipeline.preProcess('Hello', 1);
+      pipeline.preProcess('Hello', 1);
       pipeline.postProcess('Hello', 'Hi there, how can I help?');
 
       // Second exchange
-      const pre2 = pipeline.preProcess('Tell me about space', 2);
+      pipeline.preProcess('Tell me about space', 2);
       pipeline.postProcess('Tell me about space', 'Space is vast and largely empty.');
 
       // Third exchange — narrative should have built up
@@ -308,7 +308,6 @@ describe('Pattern → AI integration', () => {
         pipeline.postProcess(`Turn ${i}`, `Reply ${i}`);
       }
 
-      const biasBefore = pipeline.getStageStates().predictor.bias;
       pipeline.consolidate();
       const biasAfter = pipeline.getStageStates().predictor.bias;
 

@@ -4,7 +4,11 @@ export function StatusBar() {
   const { state } = useTars();
   const s = state.stageStates;
 
+  const ivPre = state.innerVoicePreLatencyMs;
+  const ivPost = state.innerVoicePostLatencyMs;
+
   const items = [
+    { label: 'IV', value: ivPre ? `${ivPre}/${ivPost || '--'}ms` : '--' },
     { label: 'MEMORY', value: s ? `${s.memory.bufferSize}/${s.memory.bufferCapacity}` : '0/100' },
     { label: 'PRED ERR', value: s ? s.predictor.error.toFixed(2) : '0.00' },
     { label: 'DIVERGE', value: s ? s.observer.divergenceScore.toFixed(1) : '0.0' },
