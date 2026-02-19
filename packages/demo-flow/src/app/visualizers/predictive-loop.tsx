@@ -1,217 +1,107 @@
-import { useState, useRef, useEffect } from 'react';
-import { Controls } from '../controls';
+import { useState } from 'react';
 import { CodeBlock } from '../code-block';
+import { Controls } from '../controls';
 import { useSimulation } from '../use-simulation';
 
+// ── Types ──────────────────────────────────────────────────────────────────
+
+interface Vec2 {
+  x: number;
+  y: number;
+}
+
 interface Layer {
-  prediction: number;
-  error: number;
+  estimate: Vec2;
+  prediction: Vec2;
+  error: Vec2;
+  errorMag: number;
 }
 
 type Phase = 'predict' | 'compare' | 'update';
 
-interface LogEntry {
-  time: string;
-  level: 'ERR' | 'WRN' | 'INF';
-  message: string;
-}
-
-interface Decision {
-  time: string;
-  type: 'suppressed' | 'alert';
-  detail: string;
-  /** The log entry that was being processed when this decision was made. */
-  log: LogEntry;
-}
-
 interface State {
+  position: Vec2;
+  velocity: Vec2;
+  acceleration: Vec2;
+  jerk: Vec2;
   layers: Layer[];
-  input: number;
-  prevInput: number;
   phase: Phase;
+  trail: Vec2[];
+  predictionTrail: Vec2[];
+  regimeIndex: number;
+  regimeStep: number;
   surpriseHistory: number[];
   totalSurprise: number;
   prevTotalSurprise: number;
   cycleCount: number;
   time: number;
-  logStream: LogEntry[];
-  decisions: Decision[];
 }
 
-const LAYER_NAMES = ['Rate', 'Trend', 'Anomaly', 'Action'];
-const LAYER_DESCRIPTIONS = [
-  'errors/min (raw count)',
-  'drift + seasonality',
-  'deploy? outage? noise?',
-  'alert vs suppress',
+// ── Vec2 helpers ───────────────────────────────────────────────────────────
+
+function add(a: Vec2, b: Vec2): Vec2 {
+  return { x: a.x + b.x, y: a.y + b.y };
+}
+function sub(a: Vec2, b: Vec2): Vec2 {
+  return { x: a.x - b.x, y: a.y - b.y };
+}
+function scale(v: Vec2, s: number): Vec2 {
+  return { x: v.x * s, y: v.y * s };
+}
+function mag(v: Vec2): number {
+  return Math.sqrt(v.x * v.x + v.y * v.y);
+}
+const ZERO: Vec2 = { x: 0, y: 0 };
+
+// ── Constants ──────────────────────────────────────────────────────────────
+
+const LAYER_NAMES = ['Position', 'Velocity', 'Acceleration', 'Trajectory'];
+const LAYER_DESCS = [
+  'where the dot is (x, y)',
+  'speed & direction',
+  'change in velocity',
+  'overall motion shape',
 ];
-const LEARNING_RATE = 0.2;
-const ALERT_THRESHOLD = 38;
+const LEARNING_RATES = [0.4, 0.25, 0.15, 0.1];
+const ERROR_REFS = [60, 12, 4, 1.5];
+const CX = 200;
+const CY = 150;
+const TRAIL_LEN = 30;
 
-// ---------------------------------------------------------------------------
-// Log message pools
-// ---------------------------------------------------------------------------
-const ERR_MSGS = [
-  'Connection timeout on /api/users',
-  'Failed to parse response from payment-svc',
-  'Query exceeded 5s limit on orders_db',
-  'Redis ECONNREFUSED on port 6379',
-  'OOM in worker-pool-3 (heap: 1.9GB)',
-  'TLS handshake failed with auth-upstream',
-  'NullRef in OrderService.process()',
-  'Rate limit hit for 10.0.3.42',
-  'Socket hang up on /api/orders/bulk',
-  'ETIMEDOUT connecting to cache-cluster-02',
-  'Unhandled rejection in PaymentWorker',
-  'SSL certificate expired for cdn.assets.io',
-  '503 from inventory-svc on GET /stock',
-  'Deadlock detected on transactions table',
-  'Max retries exceeded for email-queue',
-  'CORS preflight failed for /api/v2/auth',
-  'gRPC deadline exceeded on UserService.Get',
-  'JSON parse error at position 1482',
-  'Circuit breaker OPEN for recommendation-svc',
-  'Kafka consumer lag >10k on events-topic',
-];
-const WRN_MSGS = [
-  'Memory at 87% on node-2',
-  'p99 latency >2s on /checkout',
-  'Disk at 91% on vol-data-03',
-  'Conn pool near capacity (48/50)',
-  'GC pause 230ms in main thread',
-  'CPU throttled on pod checkout-7f4b2',
-  'DNS resolution slow (>500ms) for auth.internal',
-  'JWT token refresh taking >1s for batch clients',
-  'Replication lag 3.2s on replica-east-2',
-  'Thread pool saturation at 94% on gateway',
-  'Swap usage detected on node-5 (128MB)',
-  'Certificate renewal due in 72h for *.api.prod',
-  'Slow query: SELECT * FROM audit_log (4.8s)',
-  'WebSocket reconnect rate elevated (12/min)',
-];
-const INF_MSGS = [
-  'Deploy v2.4.1 rolling out',
-  'Health check OK all nodes',
-  'Autoscaled to 8 replicas',
-  'Cache warm-up complete (340ms)',
-  'Config reload applied (feature-flags v47)',
-  'Backup snapshot completed for orders_db',
-  'Rate limiter reset for tenant acme-corp',
-  'Migration 0042_add_index applied in 1.2s',
-  'Blue/green swap complete: green is live',
-  'Log rotation triggered (compressed 2.4GB)',
-  'New node node-9 joined cluster',
-  'Cron job billing-reconcile finished (0 errors)',
-];
+const REGIMES = [
+  { name: 'circle', label: 'Smooth Circle', duration: 60 },
+  { name: 'linear', label: 'Linear Sweep', duration: 40 },
+  { name: 'turn', label: 'Sharp Turn', duration: 30 },
+  { name: 'figure8', label: 'Figure-8', duration: 80 },
+] as const;
 
-function pick<T>(arr: T[]): T {
-  return arr[Math.floor(Math.random() * arr.length)];
-}
+// ── Motion generator ───────────────────────────────────────────────────────
 
-function formatTime(cycle: number): string {
-  const totalSec = 50400 + cycle * 3; // start at 14:00:00
-  const h = Math.floor(totalSec / 3600) % 24;
-  const m = Math.floor(totalSec / 60) % 60;
-  const s = totalSec % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
-
-/** Map internal 0-100 value to a display rate (errors/min). */
-function toRate(v: number): number {
-  return Math.round(2 + (v / 100) * 58);
-}
-
-// ---------------------------------------------------------------------------
-// Narrative: WHAT is happening
-// ---------------------------------------------------------------------------
-function getWhat(s: State): string {
-  const { cycleCount, totalSurprise, prevTotalSurprise, input, prevInput } = s;
-
-  if (cycleCount < 1)
-    return 'Log events begin arriving. The monitor has no baseline yet \u2014 every error rate is unexpected.';
-
-  const shift = Math.abs(input - prevInput);
-  const rising = totalSurprise > prevTotalSurprise + 8;
-
-  if (rising && shift > 15)
-    return `Error rate jumped to ${toRate(input)}/min. The model expected steady traffic \u2014 this spike is genuinely surprising.`;
-  if (rising)
-    return `Error rate shifted to ${toRate(input)}/min. The monitor\u2019s model predicted a different trend.`;
-  if (totalSurprise < 10)
-    return `Steady at ~${toRate(input)}/min. The model has learned this rhythm \u2014 predictions match reality before events arrive.`;
-  if (totalSurprise < 20)
-    return `Rate at ${toRate(input)}/min. The monitor is refining its baseline as traffic evolves.`;
-  return `Rate at ${toRate(input)}/min. Each cycle brings the model closer to the true traffic pattern.`;
-}
-
-// ---------------------------------------------------------------------------
-// Narrative: WHY is the system doing this
-// ---------------------------------------------------------------------------
-function getWhy(s: State): string {
-  const { phase, totalSurprise, cycleCount } = s;
-
-  if (phase === 'predict') {
-    if (cycleCount < 1)
-      return 'Building initial baseline. Even a rough expectation lets the system distinguish normal from abnormal on the very next cycle.';
-    if (totalSurprise < 10)
-      return 'The payoff: predictions suppress noise before it reaches your pager. Only genuine surprises propagate upward.';
-    return 'Each layer tells the one below what to expect. If the prediction is right, no alert is needed \u2014 saving your attention for real incidents.';
+function getRegimePosition(regimeIdx: number, localStep: number): Vec2 {
+  const regime = REGIMES[regimeIdx % REGIMES.length];
+  switch (regime.name) {
+    case 'circle': {
+      const a = localStep * ((2 * Math.PI) / 60);
+      return { x: CX + 80 * Math.cos(a), y: CY + 55 * Math.sin(a) };
+    }
+    case 'linear':
+      return { x: 90 + localStep * 5.5, y: CY - 30 + localStep * 1.5 };
+    case 'turn': {
+      if (localStep < 15) {
+        return { x: 140 + localStep * 6, y: CY - localStep * 3 };
+      }
+      const t = localStep - 15;
+      return { x: 230 - t * 4, y: CY - 45 + t * 5 };
+    }
+    case 'figure8': {
+      const a = localStep * ((2 * Math.PI) / 80);
+      return { x: CX + 85 * Math.sin(a), y: CY + 50 * Math.sin(2 * a) };
+    }
   }
-
-  if (phase === 'compare') {
-    if (totalSurprise > 30)
-      return 'Large mismatch. This IS the mechanism \u2014 the error signal tells the monitor something genuinely unexpected happened. Only errors propagate; correct predictions stay silent.';
-    if (totalSurprise < 10)
-      return 'Tiny residuals. Most of the signal is suppressed because the model already predicted it. Only what the model got wrong reaches the alert layer.';
-    return 'Bottom-up signals carry ONLY the residual \u2014 the part of reality the model didn\u2019t predict. This is how the hierarchy compresses thousands of events into a few meaningful signals.';
-  }
-
-  // update
-  if (totalSurprise > 30)
-    return 'Large errors force fast adaptation. The model must restructure quickly or the next spike will also be missed.';
-  if (totalSurprise < 10)
-    return 'Micro-adjustments. The model is already good, so learning slows \u2014 stability is now more valuable than responsiveness.';
-  return 'Each layer corrects itself in proportion to its error. The learning rate trades off between adapting quickly and staying stable.';
 }
 
-// ---------------------------------------------------------------------------
-// Narrative: HOW is it better now
-// ---------------------------------------------------------------------------
-function getImprovement(s: State): string {
-  const { surpriseHistory, totalSurprise, prevTotalSurprise, cycleCount } = s;
+// ── Phase metadata ─────────────────────────────────────────────────────────
 
-  if (cycleCount < 2) return '';
-
-  const delta = prevTotalSurprise - totalSurprise;
-  const pct =
-    prevTotalSurprise > 1
-      ? Math.abs(delta / prevTotalSurprise) * 100
-      : 0;
-
-  if (delta > 8)
-    return `Surprise dropped ${pct.toFixed(0)}% this cycle. The model is absorbing the traffic pattern.`;
-  if (delta > 2)
-    return `Modest improvement (\u2212${pct.toFixed(0)}%). The baseline approaches steady-state for current traffic.`;
-  if (delta < -8)
-    return 'Surprise spiked \u2014 traffic changed. This disruption IS the pattern detecting anomalies; re-learning follows.';
-  if (delta < -2)
-    return 'Slight increase in surprise. Traffic is drifting from the learned baseline.';
-
-  if (surpriseHistory.length > 6) {
-    const early =
-      surpriseHistory.slice(0, 3).reduce((a, b) => a + b, 0) / 3;
-    const late =
-      surpriseHistory.slice(-3).reduce((a, b) => a + b, 0) / 3;
-    if (late < early * 0.5)
-      return 'Overall surprise has halved since start. The monitor now predicts this traffic pattern far better than its initial baseline.';
-  }
-
-  return `Stable tracking. The model maintains baseline with minimal correction (surprise: ${totalSurprise.toFixed(1)}).`;
-}
-
-// ---------------------------------------------------------------------------
-// Phase badge metadata
-// ---------------------------------------------------------------------------
 const PHASE_META: Record<
   Phase,
   { label: string; badge: string; mechanism: string }
@@ -229,106 +119,291 @@ const PHASE_META: Record<
   update: {
     label: 'UPDATE',
     badge: 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400',
-    mechanism: 'Models adjusted; alert decision emitted.',
+    mechanism: 'Models adjusted proportional to error.',
   },
 };
 
-// ---------------------------------------------------------------------------
-// Challenge tab: data & component
-// ---------------------------------------------------------------------------
+// ── Narratives ─────────────────────────────────────────────────────────────
 
-const TRADITIONAL_CODE = `const RULES = [
-  { pattern: /ERROR/,   threshold: 10, window: '1m' },
-  { pattern: /timeout/, threshold: 5,  window: '1m' },
-  { pattern: /OOM/,     threshold: 1,  window: '5m' },
-];
+function getRegimeLabel(s: State): string {
+  return REGIMES[s.regimeIndex % REGIMES.length].label;
+}
 
-function processLog(entry: LogEntry) {
-  for (const rule of RULES) {
-    if (rule.pattern.test(entry.message)) {
-      counters[rule.pattern.source]++;
-      if (counters[rule.pattern.source] >= rule.threshold) {
-        fireAlert(\`\${rule.pattern} exceeded threshold\`);
-        // Same alert fires 100x during an incident
-        // No context: WHY is this happening?
-        // Doesn't adapt to deploy-day spikes
-      }
-    }
+function getWhat(s: State): string {
+  const { cycleCount, totalSurprise, prevTotalSurprise, position, layers } = s;
+
+  if (cycleCount < 1)
+    return 'The dot begins moving. The hierarchy has no model yet \u2014 every position is unexpected.';
+
+  const posErr = layers[0].errorMag;
+  const rising = totalSurprise > prevTotalSurprise + 20;
+  const regime = getRegimeLabel(s);
+
+  if (rising && posErr > 30)
+    return `The motion pattern changed! Position layer expected (${layers[0].prediction.x.toFixed(0)}, ${layers[0].prediction.y.toFixed(0)}), saw (${position.x.toFixed(0)}, ${position.y.toFixed(0)}) \u2014 a genuine surprise.`;
+  if (rising)
+    return `The ${regime.toLowerCase()} motion is shifting. The model predicted a different trajectory.`;
+  if (posErr < 5)
+    return `Tracking the ${regime.toLowerCase()} smoothly. Predictions match reality \u2014 the hierarchy has learned this motion.`;
+  if (posErr < 15)
+    return `Following the ${regime.toLowerCase()}. Position error is shrinking as the velocity layer refines its estimate.`;
+  return `The dot is at (${position.x.toFixed(0)}, ${position.y.toFixed(0)}). Each cycle brings predictions closer to the actual trajectory.`;
+}
+
+function getWhy(s: State): string {
+  const { phase, totalSurprise, cycleCount } = s;
+
+  if (phase === 'predict') {
+    if (cycleCount < 1)
+      return 'Building initial models. Even a rough velocity estimate lets the system anticipate the next position.';
+    if (totalSurprise < 15)
+      return 'Predictions flow downward. Trajectory tells Acceleration what to expect; Velocity tells Position where the dot should be.';
+    return 'Each layer sends predictions down to the one below. If the prediction is right, the lower layer has nothing to report.';
   }
+
+  if (phase === 'compare') {
+    if (totalSurprise > 40)
+      return 'Large mismatch. The error signal propagates upward \u2014 every layer above must update its model of the motion.';
+    if (totalSurprise < 15)
+      return 'Tiny residuals. Most of the motion is already predicted \u2014 only what the model got wrong travels up.';
+    return "Bottom-up error signals carry only the residual \u2014 the part of the trajectory the model didn't predict.";
+  }
+
+  if (totalSurprise > 40)
+    return 'Large errors force fast adaptation. The velocity and acceleration layers must restructure quickly.';
+  if (totalSurprise < 15)
+    return 'Micro-adjustments. The model is already accurate \u2014 learning slows to maintain stability.';
+  return 'Each layer corrects itself proportional to its error. Higher layers learn slower for stability.';
+}
+
+function getImprovement(s: State): string {
+  const { surpriseHistory, totalSurprise, prevTotalSurprise, cycleCount } = s;
+
+  if (cycleCount < 2) return '';
+
+  const delta = prevTotalSurprise - totalSurprise;
+  const pct =
+    prevTotalSurprise > 1 ? Math.abs(delta / prevTotalSurprise) * 100 : 0;
+
+  if (delta > 15)
+    return `Error dropped ${pct.toFixed(0)}% this cycle. The hierarchy is absorbing the motion pattern.`;
+  if (delta > 5)
+    return `Modest improvement (\u2212${pct.toFixed(0)}%). Velocity and acceleration layers are converging.`;
+  if (delta < -15)
+    return 'Error spiked \u2014 the motion changed. This IS the pattern detecting surprise; re-learning follows.';
+  if (delta < -5)
+    return 'Slight error increase. The trajectory is drifting from the learned model.';
+
+  if (surpriseHistory.length > 6) {
+    const early = surpriseHistory.slice(0, 3).reduce((a, b) => a + b, 0) / 3;
+    const late = surpriseHistory.slice(-3).reduce((a, b) => a + b, 0) / 3;
+    if (late < early * 0.5)
+      return 'Overall error has halved since start. The hierarchy now predicts this trajectory far better than its initial model.';
+  }
+
+  return `Stable tracking. The model maintains accuracy with minimal correction (error: ${totalSurprise.toFixed(1)}).`;
+}
+
+// ── Simulation ─────────────────────────────────────────────────────────────
+
+function init(): State {
+  const startPos = getRegimePosition(0, 0);
+  const mkLayer = (est: Vec2): Layer => ({
+    estimate: est,
+    prediction: est,
+    error: ZERO,
+    errorMag: 0,
+  });
+  return {
+    position: startPos,
+    velocity: ZERO,
+    acceleration: ZERO,
+    jerk: ZERO,
+    layers: [mkLayer(startPos), mkLayer(ZERO), mkLayer(ZERO), mkLayer(ZERO)],
+    phase: 'predict',
+    trail: [startPos],
+    predictionTrail: [startPos],
+    regimeIndex: 0,
+    regimeStep: 0,
+    surpriseHistory: [],
+    totalSurprise: 0,
+    prevTotalSurprise: 0,
+    cycleCount: 0,
+    time: 0,
+  };
+}
+
+function step(s: State): State {
+  const time = s.time + 1;
+
+  if (s.phase === 'predict') {
+    let regimeIndex = s.regimeIndex;
+    let regimeStep = s.regimeStep + 1;
+    const currentDuration = REGIMES[regimeIndex % REGIMES.length].duration;
+    if (regimeStep >= currentDuration) {
+      regimeIndex++;
+      regimeStep = 0;
+    }
+
+    const position = getRegimePosition(regimeIndex, regimeStep);
+    const velocity = sub(position, s.position);
+    const acceleration = sub(velocity, s.velocity);
+    const jerk = sub(acceleration, s.acceleration);
+
+    // Top-down predictions
+    const posPred = add(s.layers[0].estimate, s.layers[1].estimate);
+    const velPred = add(s.layers[1].estimate, s.layers[2].estimate);
+    const accelPred = add(s.layers[2].estimate, s.layers[3].estimate);
+    const jerkPred = scale(s.layers[3].estimate, 0.95);
+    const predictions = [posPred, velPred, accelPred, jerkPred];
+
+    const layers = s.layers.map((l, i) => ({
+      ...l,
+      prediction: predictions[i],
+    }));
+
+    const trail = [...s.trail, position].slice(-TRAIL_LEN);
+    const predictionTrail = [...s.predictionTrail, posPred].slice(-TRAIL_LEN);
+
+    return {
+      ...s,
+      position,
+      velocity,
+      acceleration,
+      jerk,
+      layers,
+      phase: 'compare',
+      trail,
+      predictionTrail,
+      regimeIndex,
+      regimeStep,
+      time,
+    };
+  }
+
+  if (s.phase === 'compare') {
+    const actuals = [s.position, s.velocity, s.acceleration, s.jerk];
+    const layers = s.layers.map((l, i) => {
+      const error = sub(actuals[i], l.prediction);
+      return { ...l, error, errorMag: mag(error) };
+    });
+    const totalSurprise = layers.reduce((sum, l) => sum + l.errorMag, 0);
+    return { ...s, layers, phase: 'update', totalSurprise, time };
+  }
+
+  // update phase
+  const layers = s.layers.map((l, i) => ({
+    ...l,
+    estimate: add(l.estimate, scale(l.error, LEARNING_RATES[i])),
+  }));
+  const surpriseHistory = [...s.surpriseHistory, s.totalSurprise].slice(-30);
+
+  return {
+    ...s,
+    layers,
+    phase: 'predict',
+    surpriseHistory,
+    prevTotalSurprise: s.totalSurprise,
+    cycleCount: s.cycleCount + 1,
+    time,
+  };
+}
+
+// ── Challenge tab ──────────────────────────────────────────────────────────
+
+const TRADITIONAL_CODE = `function predictPosition(history: Vec2[]) {
+  const last = history[history.length - 1];
+  const prev = history[history.length - 2];
+  return {
+    x: last.x + (last.x - prev.x),  // assume constant velocity
+    y: last.y + (last.y - prev.y),
+    // Fails on curves, accelerations, direction changes
+    // No concept of "how surprised am I?"
+    // Tuning smoothing factors is guesswork
+  };
 }`;
 
 const PREDICTIVE_CODE = `import { createPredictiveHierarchy } from '@neuro-patterns/core';
 
-const monitor = createPredictiveHierarchy({
+const tracker = createPredictiveHierarchy({
   layers: [
-    // Sensory: raw log line \u2192 error count per second
-    { predict: prev => prev.rollingMean,
+    {
+      // Position: where will the dot be?
+      predict: prev => prev.pos + prev.vel * dt,
       computeError: (predicted, actual) => actual - predicted,
-      update(error) { this.mean += error * 0.15; } },
-
-    // Feature: error rate \u2192 trend + seasonality
-    { predict: rate => rate.trend + rate.seasonal,
+      update(error) { this.pos += error * 0.2; }
+    },
+    {
+      // Velocity: how is it moving?
+      predict: pos => pos.delta / dt,
       computeError: (predicted, actual) => actual - predicted,
-      update(error) { this.trend += error * 0.15; } },
-
-    // Object: features \u2192 anomaly classification
-    { predict: feat => feat.expectedProfile,
+      update(error) { this.vel += error * 0.15; }
+    },
+    {
+      // Acceleration: is the motion changing?
+      predict: vel => vel.delta / dt,
       computeError: (predicted, actual) => actual - predicted,
-      update(error) { this.profile += error * 0.15; } },
-
-    // Context: anomaly \u2192 should we alert?
-    { predict: anom => anom.severity,
+      update(error) { this.accel += error * 0.1; }
+    },
+    {
+      // Trajectory: what's the overall shape?
+      predict: accel => accel.curvature,
       computeError: (predicted, actual) => actual - predicted,
-      update(error) { this.threshold += error * 0.15; } },
+      update(error) { this.shape += error * 0.05; }
+    },
   ],
-});
-
-function processLog(entry: LogEntry) {
-  const result = monitor.process(entry);
-
-  // Alert ONLY when the top layer is surprised
-  if (Math.abs(result.error) > monitor.adaptiveThreshold) {
-    fireAlert({
-      message: entry.message,
-      context: result.predictionTrace,
-      // "rate layer expected 12/min, saw 847/min"
-      // "feature layer: spike doesn't match deploy pattern"
-      // Self-documenting. Adaptive. Testable per layer.
-    });
-  }
-}`;
+});`;
 
 const TRADITIONAL_PROBLEMS = [
-  'Alert fatigue \u2014 same alert fires hundreds of times per incident',
-  'Threshold guessing \u2014 "10 errors/min" is arbitrary; you tune by trial and error',
-  'No context \u2014 "ERROR exceeded threshold" tells you nothing about why',
-  'Brittle \u2014 a new feature doubles the normal error rate and you get false alarms until you retune',
+  'Only linear \u2014 assumes constant velocity, fails on any curve',
+  "No surprise detection \u2014 can't tell you when predictions go wrong",
+  'Tuning nightmare \u2014 smoothing factors are guesswork, brittle per game',
+  'No abstraction \u2014 speed, acceleration, trajectory all conflated',
 ];
 
 const PREDICTIVE_WINS = [
-  'Self-tuning \u2014 no manual thresholds; the model learns what "normal" looks like',
-  'Contextual \u2014 each layer explains what it expected vs. what it saw',
-  'Adaptive \u2014 deploy spikes, traffic surges, seasonal drift absorbed automatically',
-  'Testable \u2014 mock a single layer, verify its predict/computeError/update in isolation',
+  'Adapts to any motion \u2014 circles, zigzags, acceleration curves learned automatically',
+  'Built-in surprise \u2014 each layer reports how wrong it was, per frame',
+  'Zero config \u2014 no smoothing factors; learning rates are the only knobs',
+  'Layered abstraction \u2014 test position prediction independently from velocity tracking',
 ];
 
 const DX_METRICS = [
-  { label: 'False Alerts', before: '~100/day', after: '~2/day' },
-  { label: 'Config Time', before: 'hours tuning', after: 'zero' },
-  { label: 'Debug Info', before: '"threshold hit"', after: 'per-layer trace' },
+  { label: 'Curve Accuracy', before: 'linear only', after: 'any shape' },
+  {
+    label: 'Config Params',
+    before: 'smoothing factors',
+    after: 'zero (learns)',
+  },
+  { label: 'Surprise Detection', before: 'none', after: 'per layer' },
 ];
 
 const PATTERN_MAP = [
-  { layer: 'Rate', desc: 'Raw log lines \u2192 error rate per second' },
-  { layer: 'Trend', desc: 'Error rate \u2192 trend + seasonality decomposition' },
-  { layer: 'Anomaly', desc: 'Features \u2192 anomaly classification (deploy? outage? noise?)' },
-  { layer: 'Action', desc: 'Anomaly \u2192 alert decision (severity vs adaptive threshold)' },
+  {
+    layer: 'Position',
+    brain: 'V1 simple cells',
+    desc: 'Raw sensory input \u2192 where is the dot?',
+  },
+  {
+    layer: 'Velocity',
+    brain: 'MT / V5',
+    desc: 'Motion extraction \u2192 speed and direction',
+  },
+  {
+    layer: 'Acceleration',
+    brain: 'MST',
+    desc: 'Motion change detection \u2192 is it turning?',
+  },
+  {
+    layer: 'Trajectory',
+    brain: 'Parietal cortex',
+    desc: 'Shape recognition \u2192 circle vs zigzag',
+  },
 ];
 
 function ChallengeContent() {
   return (
     <div className="space-y-6">
-      {/* Challenge header */}
       <div className="rounded-lg border border-slate-700/40 bg-slate-800/20 p-4">
         <div className="flex items-center gap-3 mb-3">
           <span className="text-[9px] font-bold uppercase tracking-widest text-amber-400/80 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
@@ -339,51 +414,54 @@ function ChallengeContent() {
           </span>
         </div>
         <h3 className="text-base font-semibold tracking-tight mb-1.5">
-          Smart Error Monitor
+          Trajectory Prediction
         </h3>
         <p className="text-[12px] text-slate-400 leading-relaxed">
-          Your production app emits ~2,000 log events per minute. Build a
-          monitoring system that detects genuine anomalies and alerts only
-          when something truly unexpected happens &mdash; without manual
-          threshold configuration.
+          Your game engine tracks player movement for prediction (hit detection,
+          animation blending, network interpolation). Build a tracker that
+          adapts to any movement pattern without hardcoded physics rules.
         </p>
         <div className="flex flex-wrap gap-2 mt-3">
-          {['auto-tuning', 'hierarchical', 'contextual alerts', 'zero-config'].map(tag => (
-            <span
-              key={tag}
-              className="text-[9px] text-slate-500 bg-slate-800/60 px-1.5 py-0.5 rounded border border-slate-700/30"
-            >
-              {tag}
-            </span>
-          ))}
+          {['adaptive', 'hierarchical', 'zero-config', 'per-layer testing'].map(
+            (tag) => (
+              <span
+                key={tag}
+                className="text-[9px] text-slate-500 bg-slate-800/60 px-1.5 py-0.5 rounded border border-slate-700/30"
+              >
+                {tag}
+              </span>
+            ),
+          )}
         </div>
       </div>
 
-      {/* Traditional approach — card */}
       <div className="rounded-lg border border-slate-700/40 overflow-hidden">
         <div className="flex items-center justify-between px-4 py-2 bg-slate-800/30 border-b border-slate-700/20">
           <div className="flex items-center gap-2">
             <div className="w-1.5 h-1.5 rounded-full bg-slate-500" />
             <span className="text-[11px] font-medium text-slate-400">
-              Typical &mdash; Static Thresholds
+              Typical &mdash; Linear Interpolation
             </span>
           </div>
           <span className="text-[10px] font-mono text-slate-600">
-            monitor.ts
+            predict.ts
           </span>
         </div>
         <CodeBlock code={TRADITIONAL_CODE} />
         <div className="px-4 py-3 border-t border-slate-700/20 bg-slate-900/30 space-y-1.5">
           {TRADITIONAL_PROBLEMS.map((p, i) => (
             <div key={i} className="flex items-start gap-2">
-              <span className="text-red-400/50 text-[10px] mt-px shrink-0">&times;</span>
-              <span className="text-[11px] text-slate-500 leading-snug">{p}</span>
+              <span className="text-red-400/50 text-[10px] mt-px shrink-0">
+                &times;
+              </span>
+              <span className="text-[11px] text-slate-500 leading-snug">
+                {p}
+              </span>
             </div>
           ))}
         </div>
       </div>
 
-      {/* Predictive Loop approach — card */}
       <div className="rounded-lg border border-violet-500/20 overflow-hidden">
         <div className="flex items-center justify-between px-4 py-2 bg-violet-500/5 border-b border-violet-500/10">
           <div className="flex items-center gap-2">
@@ -393,21 +471,24 @@ function ChallengeContent() {
             </span>
           </div>
           <span className="text-[10px] font-mono text-violet-400/50">
-            predictive-monitor.ts
+            tracker.ts
           </span>
         </div>
         <CodeBlock code={PREDICTIVE_CODE} />
         <div className="px-4 py-3 border-t border-violet-500/10 bg-violet-500/[0.02] space-y-1.5">
           {PREDICTIVE_WINS.map((w, i) => (
             <div key={i} className="flex items-start gap-2">
-              <span className="text-emerald-400/60 text-[10px] mt-px shrink-0">&#10003;</span>
-              <span className="text-[11px] text-slate-400 leading-snug">{w}</span>
+              <span className="text-emerald-400/60 text-[10px] mt-px shrink-0">
+                &#10003;
+              </span>
+              <span className="text-[11px] text-slate-400 leading-snug">
+                {w}
+              </span>
             </div>
           ))}
         </div>
       </div>
 
-      {/* DX Comparison */}
       <div>
         <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500 mb-3 block">
           DX Comparison
@@ -435,21 +516,22 @@ function ChallengeContent() {
         </div>
       </div>
 
-      {/* Key insight */}
       <div className="rounded-lg border border-violet-500/15 bg-violet-500/5 px-4 py-3">
         <span className="text-[9px] font-bold uppercase tracking-widest text-violet-400/60 mb-1.5 block">
           Key Insight
         </span>
         <p className="text-[12px] text-slate-400 leading-relaxed">
-          The same principle the visual cortex uses to track a moving light:
-          <strong className="text-slate-300"> predict &rarr; compare &rarr; learn</strong>.
-          Your monitor doesn&apos;t watch for <em>known</em> errors &mdash; it watches
-          for <em>surprise</em>. Anything the model already predicted gets
-          suppressed. Only the genuinely unexpected propagates up as an alert.
+          The same principle the visual cortex uses to track a moving object:
+          <strong className="text-slate-300">
+            {' '}
+            predict &rarr; compare &rarr; learn
+          </strong>
+          . Your tracker doesn&apos;t interpolate from history &mdash; it{' '}
+          <em>models</em> the motion at multiple abstraction levels. Only
+          genuine surprise (a turn, a stop) propagates upward as error.
         </p>
       </div>
 
-      {/* Pattern mapping */}
       <div className="rounded-lg border border-slate-700/40 bg-slate-800/20 p-4">
         <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500 mb-3 block">
           How It Maps to the Pattern
@@ -457,8 +539,11 @@ function ChallengeContent() {
         <div className="space-y-2.5">
           {PATTERN_MAP.map((m, i) => (
             <div key={i} className="flex items-center gap-3">
-              <span className="text-[10px] font-mono text-violet-400/70 w-16 text-right shrink-0">
+              <span className="text-[10px] font-mono text-violet-400/70 w-20 text-right shrink-0">
                 {m.layer}
+              </span>
+              <span className="text-[9px] text-slate-600 w-20 shrink-0">
+                {m.brain}
               </span>
               <div className="h-px flex-1 bg-slate-700/30" />
               <span className="text-[11px] text-slate-400 leading-snug">
@@ -468,229 +553,263 @@ function ChallengeContent() {
           ))}
         </div>
         <p className="text-[11px] text-slate-500 mt-3.5 leading-relaxed">
-          Switch to the{' '}
-          <strong className="text-slate-400">Simulation</strong> tab to see
-          these same four layers processing a live error stream &mdash; watch
-          how logs flood in on the left while only genuine alerts emerge on
-          the right.
+          Switch to the <strong className="text-slate-400">Simulation</strong>{' '}
+          tab to see these same four layers tracking a moving dot &mdash; watch
+          the prediction ghost converge on the actual position, then diverge
+          when the motion pattern changes.
         </p>
       </div>
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// Log generation helpers
-// ---------------------------------------------------------------------------
-function generateLogs(rate: number, time: string): LogEntry[] {
-  const count = Math.max(1, Math.round(rate / 20));
-  const logs: LogEntry[] = [];
-  for (let i = 0; i < count; i++) {
-    const roll = Math.random();
-    if (rate > 65) {
-      // high error rate — mostly errors
-      logs.push({
-        time,
-        level: roll < 0.75 ? 'ERR' : roll < 0.9 ? 'WRN' : 'INF',
-        message: roll < 0.75 ? pick(ERR_MSGS) : roll < 0.9 ? pick(WRN_MSGS) : pick(INF_MSGS),
-      });
-    } else if (rate > 35) {
-      // medium — mixed
-      logs.push({
-        time,
-        level: roll < 0.4 ? 'ERR' : roll < 0.7 ? 'WRN' : 'INF',
-        message: roll < 0.4 ? pick(ERR_MSGS) : roll < 0.7 ? pick(WRN_MSGS) : pick(INF_MSGS),
-      });
-    } else {
-      // low — mostly info
-      logs.push({
-        time,
-        level: roll < 0.15 ? 'ERR' : roll < 0.4 ? 'WRN' : 'INF',
-        message: roll < 0.15 ? pick(ERR_MSGS) : roll < 0.4 ? pick(WRN_MSGS) : pick(INF_MSGS),
-      });
-    }
-  }
-  return logs;
+// ── Canvas visualization ───────────────────────────────────────────────────
+
+function TrajectoryCanvas({ state }: { state: State }) {
+  const { position, layers, phase, trail, predictionTrail, regimeIndex } =
+    state;
+  const ghost = layers[0].prediction;
+  const regime = REGIMES[regimeIndex % REGIMES.length];
+  const showError = phase === 'compare';
+
+  return (
+    <svg
+      viewBox="0 0 400 300"
+      className="w-full rounded-lg border border-slate-700/40"
+      style={{ background: '#0c0f14' }}
+    >
+      {/* Grid dots */}
+      {Array.from({ length: 9 }, (_, xi) =>
+        Array.from({ length: 6 }, (_, yi) => (
+          <circle
+            key={`${xi}-${yi}`}
+            cx={40 + xi * 40}
+            cy={30 + yi * 48}
+            r={0.6}
+            fill="rgba(148, 163, 184, 0.12)"
+          />
+        )),
+      )}
+
+      {/* Actual trail (fading segments) */}
+      {trail.length > 1 &&
+        trail
+          .slice(1)
+          .map((p, i) => (
+            <line
+              key={`t${i}`}
+              x1={trail[i].x}
+              y1={trail[i].y}
+              x2={p.x}
+              y2={p.y}
+              stroke={`rgba(139, 92, 246, ${0.05 + (i / (trail.length - 1)) * 0.3})`}
+              strokeWidth={1.5}
+              strokeLinecap="round"
+            />
+          ))}
+
+      {/* Prediction trail (fading dashed segments) */}
+      {predictionTrail.length > 1 &&
+        predictionTrail
+          .slice(1)
+          .map((p, i) => (
+            <line
+              key={`pt${i}`}
+              x1={predictionTrail[i].x}
+              y1={predictionTrail[i].y}
+              x2={p.x}
+              y2={p.y}
+              stroke={`rgba(139, 92, 246, ${0.03 + (i / (predictionTrail.length - 1)) * 0.15})`}
+              strokeWidth={1}
+              strokeDasharray="3 2"
+              strokeLinecap="round"
+            />
+          ))}
+
+      {/* Error vector (prediction → actual) */}
+      {showError && mag(layers[0].error) > 2 && (
+        <line
+          x1={ghost.x}
+          y1={ghost.y}
+          x2={position.x}
+          y2={position.y}
+          stroke="rgba(239, 68, 68, 0.6)"
+          strokeWidth={1.5}
+          strokeLinecap="round"
+        />
+      )}
+
+      {/* Prediction ghost dot */}
+      <circle cx={ghost.x} cy={ghost.y} r={6} fill="rgba(139, 92, 246, 0.25)" />
+
+      {/* Actual dot glow + solid */}
+      <circle
+        cx={position.x}
+        cy={position.y}
+        r={10}
+        fill="rgba(139, 92, 246, 0.12)"
+      />
+      <circle cx={position.x} cy={position.y} r={5} fill="rgb(139, 92, 246)" />
+
+      {/* Regime label */}
+      <text
+        x={12}
+        y={18}
+        fill="rgba(148, 163, 184, 0.4)"
+        fontSize={9}
+        fontFamily="monospace"
+      >
+        {regime.label}
+      </text>
+
+      {/* Phase indicator */}
+      <text
+        x={388}
+        y={18}
+        fill={
+          phase === 'predict'
+            ? 'rgba(139, 92, 246, 0.5)'
+            : phase === 'compare'
+              ? 'rgba(239, 68, 68, 0.5)'
+              : 'rgba(16, 185, 129, 0.5)'
+        }
+        fontSize={9}
+        fontFamily="monospace"
+        textAnchor="end"
+      >
+        {phase.toUpperCase()}
+      </text>
+    </svg>
+  );
 }
 
-/** Pick the most relevant log for a decision.
- *  Alerts → most recent ERR, fallback to WRN, then any.
- *  Suppressed → most recent entry (whatever level).
- */
-function pickLog(
-  stream: LogEntry[],
-  preferSevere: boolean,
-  fallbackTime: string,
-): LogEntry {
-  if (stream.length === 0)
-    return { time: fallbackTime, level: 'INF', message: '(no events)' };
-  if (!preferSevere) return stream[stream.length - 1];
+// ── Layer hierarchy panel ──────────────────────────────────────────────────
 
-  // Walk backwards looking for the highest-severity recent entry
-  for (let i = stream.length - 1; i >= Math.max(0, stream.length - 6); i--) {
-    if (stream[i].level === 'ERR') return stream[i];
-  }
-  for (let i = stream.length - 1; i >= Math.max(0, stream.length - 6); i--) {
-    if (stream[i].level === 'WRN') return stream[i];
-  }
-  return stream[stream.length - 1];
+function LayerHierarchy({ state }: { state: State }) {
+  const { layers, phase, cycleCount } = state;
+  const hasError = phase !== 'predict' || cycleCount > 0;
+  const errorVisible = phase === 'compare' || phase === 'update';
+
+  return (
+    <div className="space-y-0.5">
+      {[...layers].reverse().map((layer, ri) => {
+        const idx = layers.length - 1 - ri;
+        const norm = Math.min(1, layer.errorMag / ERROR_REFS[idx]);
+        const barColor =
+          norm < 0.3
+            ? 'rgba(16, 185, 129, 0.4)'
+            : norm < 0.6
+              ? 'rgba(251, 191, 36, 0.4)'
+              : 'rgba(239, 68, 68, 0.4)';
+
+        return (
+          <div key={idx}>
+            <div className="flex items-center gap-3">
+              <div className="w-20 text-right">
+                <div className="text-[11px] text-slate-400 font-mono leading-none">
+                  {LAYER_NAMES[idx]}
+                </div>
+                <div className="text-[8px] text-slate-600 leading-tight">
+                  {LAYER_DESCS[idx]}
+                </div>
+              </div>
+
+              <div className="flex-1 relative h-6 bg-slate-800/50 rounded overflow-hidden">
+                {errorVisible && hasError && (
+                  <div
+                    className="absolute inset-y-0 left-0 rounded transition-all duration-300"
+                    style={{
+                      width: `${norm * 100}%`,
+                      backgroundColor: barColor,
+                    }}
+                  />
+                )}
+                <div className="absolute inset-0 flex items-center px-2 justify-between">
+                  {errorVisible && hasError ? (
+                    <>
+                      <span className="text-[9px] text-white/40 font-mono">
+                        err: {layer.errorMag.toFixed(1)}
+                      </span>
+                      {idx === 0 && (
+                        <span className="text-[8px] text-white/25 font-mono">
+                          ({layer.prediction.x.toFixed(0)},{' '}
+                          {layer.prediction.y.toFixed(0)})
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-[9px] font-mono text-slate-600">
+                      {idx === 0
+                        ? `pred: (${layer.prediction.x.toFixed(0)}, ${layer.prediction.y.toFixed(0)})`
+                        : `est: ${mag(layer.estimate).toFixed(1)}`}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="w-10 text-right">
+                {errorVisible && hasError ? (
+                  <span
+                    className={`text-[10px] font-mono transition-all duration-300 ${
+                      norm > 0.6
+                        ? 'text-red-400/80'
+                        : norm > 0.3
+                          ? 'text-amber-400/70'
+                          : 'text-emerald-400/70'
+                    }`}
+                  >
+                    {layer.errorMag.toFixed(1)}
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-mono text-slate-600">
+                    &mdash;
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Flow arrows between layers */}
+            {ri < layers.length - 1 && (
+              <div className="flex items-center gap-3 my-0.5">
+                <div className="w-20" />
+                <div className="flex-1 flex justify-center gap-6 text-[9px]">
+                  {phase === 'predict' && (
+                    <span className="text-violet-400/60">
+                      &#9660; predictions flow down
+                    </span>
+                  )}
+                  {phase === 'compare' && (
+                    <span className="text-red-400/60">
+                      &#9650; errors flow up
+                    </span>
+                  )}
+                  {phase === 'update' && (
+                    <span className="text-emerald-400/50">
+                      &#9679; adjusting models
+                    </span>
+                  )}
+                </div>
+                <div className="w-10" />
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
-function generateDecision(
-  s: State,
-  time: string,
-): Decision {
-  const { layers, totalSurprise, input, logStream } = s;
+// ── Main component ─────────────────────────────────────────────────────────
 
-  if (totalSurprise > ALERT_THRESHOLD) {
-    // Find the layer with the largest error
-    let worstIdx = 0;
-    let worstErr = 0;
-    layers.forEach((l, i) => {
-      if (Math.abs(l.error) > worstErr) {
-        worstErr = Math.abs(l.error);
-        worstIdx = i;
-      }
-    });
-    const layer = LAYER_NAMES[worstIdx].toLowerCase();
-    const expected = layers[worstIdx].prediction;
-    const actual = worstIdx === 0 ? input : layers[worstIdx - 1].prediction;
-    return {
-      time,
-      type: 'alert',
-      log: pickLog(logStream, true, time),
-      detail: `${layer}: expected ${toRate(expected)}/min, saw ${toRate(actual)}/min`,
-    };
-  }
-  return {
-    time,
-    type: 'suppressed',
-    log: pickLog(logStream, false, time),
-    detail: `predicted (surprise: ${totalSurprise.toFixed(1)})`,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Simulation
-// ---------------------------------------------------------------------------
-function init(): State {
-  return {
-    layers: Array.from({ length: 4 }, () => ({ prediction: 50, error: 0 })),
-    input: 50,
-    prevInput: 50,
-    phase: 'predict',
-    surpriseHistory: [],
-    totalSurprise: 0,
-    prevTotalSurprise: 0,
-    cycleCount: 0,
-    time: 0,
-    logStream: [],
-    decisions: [],
-  };
-}
-
-function step(s: State): State {
-  const time = s.time + 1;
-
-  if (s.phase === 'predict') {
-    const input = Math.max(
-      5,
-      Math.min(
-        95,
-        50 + 30 * Math.sin(s.cycleCount * 0.15) + (Math.random() - 0.5) * 10,
-      ),
-    );
-
-    const layers = s.layers.map((layer, i) => {
-      const actual = i === 0 ? input : s.layers[i - 1].prediction;
-      const error = actual - layer.prediction;
-      return { prediction: layer.prediction, error };
-    });
-
-    const totalSurprise = layers.reduce(
-      (sum, l) => sum + Math.abs(l.error),
-      0,
-    );
-
-    // Generate new log events
-    const ts = formatTime(s.cycleCount);
-    const newLogs = generateLogs(input, ts);
-    const logStream = [...s.logStream, ...newLogs].slice(-20);
-
-    return {
-      ...s,
-      layers,
-      prevInput: s.input,
-      input,
-      phase: 'compare',
-      totalSurprise,
-      logStream,
-      time,
-    };
-  }
-
-  if (s.phase === 'compare') {
-    const layers = s.layers.map((layer) => ({
-      prediction: Math.max(
-        0,
-        Math.min(100, layer.prediction + layer.error * LEARNING_RATE),
-      ),
-      error: layer.error,
-    }));
-
-    return { ...s, layers, phase: 'update', time };
-  }
-
-  // update → predict: emit decision
-  const ts = formatTime(s.cycleCount);
-  const decision = generateDecision(s, ts);
-  const decisions = [...s.decisions, decision].slice(-12);
-  const surpriseHistory = [...s.surpriseHistory, s.totalSurprise].slice(-30);
-
-  return {
-    ...s,
-    phase: 'predict',
-    surpriseHistory,
-    prevTotalSurprise: s.totalSurprise,
-    cycleCount: s.cycleCount + 1,
-    decisions,
-    time,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Auto-scroll hook
-// ---------------------------------------------------------------------------
-function useAutoScroll(dep: number) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (ref.current) {
-      ref.current.scrollTop = ref.current.scrollHeight;
-    }
-  }, [dep]);
-  return ref;
-}
-
-const LEVEL_STYLE: Record<LogEntry['level'], string> = {
-  ERR: 'text-red-400/70',
-  WRN: 'text-amber-400/60',
-  INF: 'text-slate-500',
-};
-
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
 export function PredictiveLoopViz() {
-  const sim = useSimulation(init, step, 500);
+  const sim = useSimulation(init, step, 400);
   const [activeTab, setActiveTab] = useState<'simulation' | 'challenge'>(
     'simulation',
   );
-  const { layers, input, phase, surpriseHistory, totalSurprise } = sim.state;
-  const phaseMeta = PHASE_META[phase];
+  const { surpriseHistory, totalSurprise } = sim.state;
+  const phaseMeta = PHASE_META[sim.state.phase];
   const maxSurprise = Math.max(...surpriseHistory, 1);
   const improvement = getImprovement(sim.state);
-  const logRef = useAutoScroll(sim.state.logStream.length);
-  const decRef = useAutoScroll(sim.state.decisions.length);
 
   return (
     <div className="p-8 max-w-2xl mx-auto" {...sim.hoverHandlers}>
@@ -704,7 +823,9 @@ export function PredictiveLoopViz() {
         </div>
         <h2 className="text-2xl font-bold tracking-tight">Predictive Loop</h2>
         <p className="text-[13px] text-slate-400/70 mt-1.5 leading-relaxed">
-          Scenario: monitoring production error logs in real-time.
+          Scenario: a dot moves across the canvas. The hierarchy learns its
+          motion pattern &mdash; watch predictions converge and errors spike on
+          surprise.
         </p>
       </div>
 
@@ -735,10 +856,10 @@ export function PredictiveLoopViz() {
       {/* ── Simulation tab ── */}
       {activeTab === 'simulation' && (
         <>
-          {/* ── Narrative panel: What / Why / How ── */}
+          {/* Narrative panel */}
           <div className="mb-5 rounded-lg border border-slate-700/40 bg-slate-800/20 overflow-hidden">
             <div className="px-4 py-2.5 border-b border-slate-700/20">
-              <div className="flex items-baseline gap-2">
+              <div className="flex min-h-9 items-baseline gap-2">
                 <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500 shrink-0">
                   What
                 </span>
@@ -748,7 +869,7 @@ export function PredictiveLoopViz() {
               </div>
             </div>
             <div className="px-4 py-2.5 border-b border-slate-700/20">
-              <div className="flex items-baseline gap-2">
+              <div className="flex min-h-9 items-baseline gap-2">
                 <span className="text-[9px] font-bold uppercase tracking-widest text-violet-400/70 shrink-0">
                   Why
                 </span>
@@ -769,146 +890,28 @@ export function PredictiveLoopViz() {
             </div>
           </div>
 
-          {/* ── Layer visualization ── */}
-          <div className="space-y-1">
-            {[...layers].reverse().map((layer, ri) => {
-              const idx = layers.length - 1 - ri;
-              const errAbs = Math.min(Math.abs(layer.error), 50);
-              const isPositive = layer.error >= 0;
-              const hasError = phase !== 'predict' || sim.state.cycleCount > 0;
-              const barOpacity =
-                phase === 'predict' ? 0.55 : phase === 'update' ? 0.65 : 0.45;
-              const errorVisible = phase === 'compare' || phase === 'update';
+          {/* Canvas */}
+          <TrajectoryCanvas state={sim.state} />
 
-              return (
-                <div key={idx}>
-                  <div className="flex items-center gap-3">
-                    <div className="w-16 text-right">
-                      <div className="text-[11px] text-slate-400 font-mono leading-none">
-                        {LAYER_NAMES[idx]}
-                      </div>
-                      <div className="text-[8px] text-slate-600 leading-tight">
-                        {LAYER_DESCRIPTIONS[idx]}
-                      </div>
-                    </div>
-
-                    <div className="flex-1 relative h-8 bg-slate-800/50 rounded overflow-hidden">
-                      <div
-                        className="absolute inset-y-0 left-0 rounded bar-transition"
-                        style={{
-                          width: `${layer.prediction}%`,
-                          backgroundColor: `rgba(139, 92, 246, ${barOpacity})`,
-                        }}
-                      />
-                      {errorVisible && hasError && errAbs > 0.5 && (
-                        <div
-                          className="absolute inset-y-0 rounded bar-transition"
-                          style={{
-                            left: isPositive
-                              ? `${layer.prediction}%`
-                              : `${Math.max(0, layer.prediction - errAbs)}%`,
-                            width: `${errAbs}%`,
-                            backgroundColor: isPositive
-                              ? 'rgba(239, 68, 68, 0.35)'
-                              : 'rgba(16, 185, 129, 0.35)',
-                          }}
-                        />
-                      )}
-                      <div className="absolute inset-0 flex items-center px-2">
-                        <span className="text-[10px] text-white/60 font-mono">
-                          {layer.prediction.toFixed(1)}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="w-16 text-right">
-                      {errorVisible && hasError ? (
-                        <span
-                          className={`text-[11px] font-mono bar-transition ${
-                            isPositive ? 'text-red-400/80' : 'text-emerald-400/80'
-                          }`}
-                        >
-                          {isPositive ? '+' : ''}
-                          {layer.error.toFixed(1)}
-                        </span>
-                      ) : (
-                        <span className="text-[11px] font-mono text-slate-600">
-                          &mdash;
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {ri < layers.length - 1 && (
-                    <div className="flex items-center gap-3 my-0.5">
-                      <div className="w-16" />
-                      <div className="flex-1 flex justify-center gap-6 text-[9px]">
-                        {phase === 'predict' && (
-                          <span className="text-violet-400/60">
-                            &#9660; predictions flow down
-                          </span>
-                        )}
-                        {phase === 'compare' && (
-                          <span className="text-red-400/60">
-                            &#9650; errors flow up
-                          </span>
-                        )}
-                        {phase === 'update' && (
-                          <span className="text-emerald-400/50">
-                            &#9679; adjusting models
-                          </span>
-                        )}
-                      </div>
-                      <div className="w-16" />
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          {/* ── Error Rate (input) ── */}
-          <div className="mt-3 pt-3 border-t border-slate-800/40">
-            <div className="flex items-center gap-3">
-              <div className="w-16 text-right">
-                <div className="text-[11px] text-slate-500 font-mono leading-none">
-                  Errors
-                </div>
-                <div className="text-[8px] text-slate-600">
-                  {toRate(input)}/min
-                </div>
-              </div>
-              <div className="flex-1 relative h-8 bg-slate-800/50 rounded overflow-hidden">
-                <div
-                  className="absolute inset-y-0 left-0 rounded bar-transition"
-                  style={{
-                    width: `${input}%`,
-                    backgroundColor:
-                      phase === 'compare'
-                        ? 'rgba(255, 255, 255, 0.25)'
-                        : 'rgba(255, 255, 255, 0.12)',
-                  }}
-                />
-                <div className="absolute inset-0 flex items-center px-2">
-                  <span className="text-[10px] text-white/50 font-mono">
-                    {input.toFixed(1)}
-                  </span>
-                </div>
-              </div>
-              <div className="w-16 text-right">
-                {phase === 'compare' && (
-                  <span className="text-[9px] text-white/40">&#9668; sampled</span>
-                )}
-              </div>
+          {/* Layer hierarchy */}
+          <div className="mt-5">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[10px] text-slate-500 font-mono uppercase tracking-wide">
+                Layer Hierarchy
+              </span>
+              <span className="text-[9px] text-slate-600">
+                high abstraction &rarr; low
+              </span>
             </div>
+            <LayerHierarchy state={sim.state} />
           </div>
 
-          {/* ── Surprise sparkline + improvement ── */}
+          {/* Prediction accuracy sparkline */}
           {surpriseHistory.length > 0 && (
             <div className="mt-5">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[10px] text-slate-500 font-mono uppercase tracking-wide">
-                  Total Surprise
+                  Total Error
                 </span>
                 <span className="text-[10px] text-slate-500 font-mono">
                   {totalSurprise.toFixed(1)}
@@ -918,7 +921,7 @@ export function PredictiveLoopViz() {
                 {surpriseHistory.map((s, i) => (
                   <div
                     key={i}
-                    className="flex-1 min-w-[4px] rounded-t bar-transition"
+                    className="flex-1 min-w-[4px] rounded-t transition-all duration-300"
                     style={{
                       height: `${Math.max(4, (s / maxSurprise) * 100)}%`,
                       backgroundColor: `rgba(239, 68, 68, ${0.15 + (s / maxSurprise) * 0.45})`,
@@ -940,117 +943,23 @@ export function PredictiveLoopViz() {
             </div>
           )}
 
-          {/* ── Input stream ── */}
-          <div className="mt-5 rounded-lg border border-slate-700/40 overflow-hidden">
-            <div className="px-3 py-1.5 bg-slate-800/30 border-b border-slate-700/20 flex items-center justify-between">
-              <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500">
-                Input Stream
-              </span>
-              <span className="text-[9px] font-mono text-slate-600">
-                {sim.state.logStream.length} events
-              </span>
-            </div>
-            <div
-              ref={logRef}
-              className="h-36 overflow-y-auto bg-[#0c0f14] px-3 py-2 space-y-px"
-            >
-              {sim.state.logStream.length === 0 ? (
-                <span className="text-[10px] text-slate-700 italic">
-                  Waiting for events&hellip;
-                </span>
-              ) : (
-                sim.state.logStream.map((entry, i) => (
-                  <div key={i} className="flex gap-2 text-[10px] font-mono leading-relaxed">
-                    <span className="text-slate-700 shrink-0">{entry.time}</span>
-                    <span className={`shrink-0 w-7 ${LEVEL_STYLE[entry.level]}`}>
-                      {entry.level}
-                    </span>
-                    <span className="text-slate-400">
-                      {entry.message}
-                    </span>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-
-          {/* ── Decisions ── */}
-          <div className="mt-3 rounded-lg border border-slate-700/40 overflow-hidden">
-            <div className="px-3 py-1.5 bg-slate-800/30 border-b border-slate-700/20 flex items-center justify-between">
-              <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500">
-                Decisions
-              </span>
-              <span className="text-[9px] font-mono text-slate-600">
-                {sim.state.decisions.filter(d => d.type === 'alert').length} alerts
-                {' / '}
-                {sim.state.decisions.length} total
-              </span>
-            </div>
-            <div
-              ref={decRef}
-              className="h-40 overflow-y-auto bg-[#0c0f14] px-3 py-2 space-y-0.5"
-            >
-              {sim.state.decisions.length === 0 ? (
-                <span className="text-[10px] text-slate-700 italic">
-                  Processing&hellip;
-                </span>
-              ) : (
-                sim.state.decisions.map((dec, i) => (
-                  <div
-                    key={i}
-                    className={`rounded px-2 py-1 ${
-                      dec.type === 'alert'
-                        ? 'bg-red-500/[0.06] border border-red-500/15'
-                        : ''
-                    }`}
-                  >
-                    <div className="flex gap-2 text-[10px] font-mono leading-relaxed items-baseline">
-                      <span className="text-slate-700 shrink-0">{dec.time}</span>
-                      <span className={`shrink-0 w-7 ${LEVEL_STYLE[dec.log.level]}`}>
-                        {dec.log.level}
-                      </span>
-                      <span className={dec.type === 'alert' ? 'text-slate-300' : 'text-slate-500'}>
-                        {dec.log.message}
-                      </span>
-                      {dec.type === 'suppressed' && (
-                        <span className="ml-auto text-[9px] text-slate-700 shrink-0">
-                          suppressed
-                        </span>
-                      )}
-                    </div>
-                    {dec.type === 'alert' && (
-                      <div className="flex items-center gap-2 mt-0.5 ml-[4.25rem]">
-                        <span className="text-[9px] font-mono font-medium text-red-400/80">
-                          ALERT
-                        </span>
-                        <span className="text-[9px] font-mono text-slate-500">
-                          {dec.detail}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-
-          {/* ── Legend ── */}
+          {/* Legend */}
           <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-slate-500">
             <div className="flex items-center gap-1.5">
-              <div className="w-3 h-2 rounded-sm bg-violet-500/50" />
-              <span>Prediction</span>
+              <div className="w-2.5 h-2.5 rounded-full bg-violet-500" />
+              <span>Actual position</span>
             </div>
             <div className="flex items-center gap-1.5">
-              <div className="w-3 h-2 rounded-sm bg-red-500/35" />
-              <span>Under-predicted</span>
+              <div className="w-2.5 h-2.5 rounded-full bg-violet-500/25" />
+              <span>Prediction ghost</span>
             </div>
             <div className="flex items-center gap-1.5">
-              <div className="w-3 h-2 rounded-sm bg-emerald-500/35" />
-              <span>Over-predicted</span>
+              <div className="w-3 h-0.5 rounded bg-red-500/60" />
+              <span>Error vector</span>
             </div>
             <div className="flex items-center gap-1.5">
-              <div className="w-3 h-2 rounded-sm bg-red-500/30" />
-              <span>Surprise</span>
+              <div className="w-3 h-0.5 rounded bg-violet-500/30" />
+              <span>Trail</span>
             </div>
           </div>
 
