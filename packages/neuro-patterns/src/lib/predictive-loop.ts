@@ -56,9 +56,10 @@ export interface CycleTrace<T> {
  * compute errors, and update each layer.
  *
  * @param layers - Ordered from bottom (closest to raw input) to top.
+ * @return A PredictiveHierarchy that orchestrates the full predictive loop.
  */
 export function createPredictiveHierarchy<T>(
-  layers: PredictiveLayer<T>[]
+  layers: PredictiveLayer<T>[],
 ): PredictiveHierarchy<T> {
   function processWithTrace(input: T): CycleTrace<T> {
     // Bottom-up: collect actuals starting from raw input
@@ -68,11 +69,12 @@ export function createPredictiveHierarchy<T>(
     }
 
     // Top-down: generate predictions, compute errors, update
-    const predictions: T[] = new Array(layers.length) as T[];
-    const errors: T[] = new Array(layers.length) as T[];
+    const predictions: T[] = new Array(layers.length);
+    const errors: T[] = new Array(layers.length);
+    //
     for (let i = layers.length - 1; i >= 0; i--) {
       const prediction = layers[i].predict(
-        i < layers.length - 1 ? actuals[i + 1] : actuals[i]
+        i < layers.length - 1 ? actuals[i + 1] : actuals[i],
       );
       const actual = actuals[i];
       const error = layers[i].computeError(prediction, actual);
@@ -83,7 +85,7 @@ export function createPredictiveHierarchy<T>(
 
     // Return top layer's prediction as the hierarchy output
     const output = layers[layers.length - 1].predict(
-      actuals[actuals.length - 1]
+      actuals[actuals.length - 1],
     );
 
     return { actuals, predictions, errors, output };
