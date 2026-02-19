@@ -1,8 +1,12 @@
-import type { NeuralPattern } from './neural-pattern.js';
-import type { ModulatorDrive, ModulatorChannel, GainFunction } from './neuromodulatory-dial.js';
-import type { Demon, Bid } from './pandemonium.js';
 import type { Broadcast } from './global-workspace.js';
 import type { SelfReport } from './heterophenomenological-observer.js';
+import type { NeuralPattern } from './neural-pattern.js';
+import type {
+  GainFunction,
+  ModulatorChannel,
+  ModulatorDrive,
+} from './neuromodulatory-dial.js';
+import type { Bid, Demon } from './pandemonium.js';
 
 // ---------------------------------------------------------------------------
 // Core types
@@ -238,7 +242,7 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 function buildProfile(
-  dimensions: Record<AppraisalDimension, number>
+  dimensions: Record<AppraisalDimension, number>,
 ): AppraisalProfile {
   return {
     dimensions: { ...dimensions },
@@ -248,7 +252,7 @@ function buildProfile(
 
 function computeAppraisalErrors(
   actual: Record<AppraisalDimension, number>,
-  expected: Partial<AppraisalProfile>
+  expected: Partial<AppraisalProfile>,
 ): AppraisalError[] {
   const errors: AppraisalError[] = [];
   if (!expected.dimensions) return errors;
@@ -282,7 +286,7 @@ function computeAppraisalErrors(
  * 6. Route drafts to pattern-native signals (SignalRouter)
  */
 export function createAfferentTransducer<TRaw>(
-  config: AfferentTransducerConfig<TRaw>
+  config: AfferentTransducerConfig<TRaw>,
 ): AfferentTransducer<TRaw> {
   let drafts: SignalDraft[] = [];
 
@@ -306,7 +310,7 @@ export function createAfferentTransducer<TRaw>(
           dimensions[hook.dimension] = clamp(
             dimensions[hook.dimension] * hook.gain,
             0,
-            1
+            1,
           );
         }
       }
@@ -317,7 +321,7 @@ export function createAfferentTransducer<TRaw>(
           dimensions[rule.target] = clamp(
             rule.interact(dimensions[rule.source], dimensions[rule.target]),
             0,
-            1
+            1,
           );
         }
       }
@@ -334,7 +338,7 @@ export function createAfferentTransducer<TRaw>(
           dimensions['conflict'] = clamp(
             dimensions['conflict'] + avgError,
             0,
-            1
+            1,
           );
         }
       }
@@ -433,7 +437,7 @@ export function createDefaultSignalRouter(): SignalRouter {
 export function appraisalAsBroadcast<T>(
   content: T,
   signals: AppraisalSignals,
-  source: string
+  source: string,
 ): Broadcast<T> {
   return {
     content,
@@ -452,7 +456,7 @@ export function appraisalAsBroadcast<T>(
 export function appraisalModulatedDemon<I, O>(
   demon: Demon<I, O>,
   getModifiers: () => Record<string, number>,
-  key: string
+  key: string,
 ): Demon<I, O> {
   return {
     evaluate(input: I): Bid<O> {
@@ -483,7 +487,7 @@ export function appraisalToEncodingPriority(signals: AppraisalSignals): number {
  * (Craig 2009, Fleming & Dolan 2012).
  */
 export function draftsAsSelfReport(
-  transducer: AfferentTransducer<unknown>
+  transducer: AfferentTransducer<unknown>,
 ): SelfReport<SignalDraft[]> {
   const drafts = transducer.lastDrafts;
   const avgSalience =
@@ -507,7 +511,7 @@ export function draftsAsSelfReport(
  */
 export function attentionGainForDimension(
   dimensionId: AppraisalDimension,
-  channel: ModulatorChannel
+  channel: ModulatorChannel,
 ): { gainHook: TransductionGainHook; gainFunction: GainFunction } {
   const hook: TransductionGainHook = {
     dimension: dimensionId,
@@ -585,36 +589,32 @@ export function dualRouteDraftStrategy(): DraftStrategy {
     draft(dimensions: Record<AppraisalDimension, number>): SignalDraft[] {
       // Subcortical route: fast, arousal-biased
       // Amplifies arousal, reduces goal-relevance (no PFC involvement)
-      const subcortical = { ...dimensions };
+      const subcortical: Record<AppraisalDimension, number> = { ...dimensions };
       subcortical['arousal'] = clamp(dimensions['arousal'] * 1.3, 0, 1);
       subcortical['goal-relevance'] = clamp(
         dimensions['goal-relevance'] * 0.5,
         0,
-        1
+        1,
       );
 
       // Cortical route: slow, goal-weighted
       // Amplifies goal-relevance, moderates arousal (PFC reappraisal)
-      const cortical = { ...dimensions };
+      const cortical: Record<AppraisalDimension, number> = { ...dimensions };
       cortical['goal-relevance'] = clamp(
         dimensions['goal-relevance'] * 1.3,
         0,
-        1
+        1,
       );
       cortical['arousal'] = clamp(dimensions['arousal'] * 0.7, 0, 1);
 
       return [
         {
-          profile: buildProfile(
-            subcortical as Record<AppraisalDimension, number>
-          ),
+          profile: buildProfile(subcortical),
           route: 'subcortical',
           latency: 12,
         },
         {
-          profile: buildProfile(
-            cortical as Record<AppraisalDimension, number>
-          ),
+          profile: buildProfile(cortical),
           route: 'cortical',
           latency: 120,
         },
@@ -721,26 +721,22 @@ export const AFFERENT_TRANSDUCER: NeuralPattern<AfferentTransducerParticipants> 
     },
     knownUses: [
       {
-        model:
-          'Component Process Model (Scherer 2009, Cognition & Emotion)',
+        model: 'Component Process Model (Scherer 2009, Cognition & Emotion)',
         description:
           'Appraisal theory where stimuli are evaluated on multiple dimensions (novelty, pleasantness, goal-relevance, coping potential, norm compatibility) by independent Stimulus Evaluation Checks (SECs). The CPM is the psychological theory; the Afferent Transducer is the architectural pattern.',
       },
       {
-        model:
-          'Dual-Route Processing (LeDoux 1996; Coltheart et al. 2001)',
+        model: 'Dual-Route Processing (LeDoux 1996; Coltheart et al. 2001)',
         description:
           'Fast subcortical route (thalamus \u2192 amygdala, ~12ms) produces rapid, coarse evaluation; slow cortical route (thalamus \u2192 cortex \u2192 amygdala, ~120ms) produces detailed, contextualized evaluation. Both routes contribute drafts that compete downstream.',
       },
       {
-        model:
-          'Somatic Marker Hypothesis (Damasio 1994, 1996)',
+        model: 'Somatic Marker Hypothesis (Damasio 1994, 1996)',
         description:
           'Body states serve as evaluative signals: the anterior insula integrates interoceptive, affective, and cognitive appraisals into a unified "feeling state" that biases decision-making without requiring conscious deliberation.',
       },
       {
-        model:
-          'Sensory Feature Extraction in Deep Learning',
+        model: 'Sensory Feature Extraction in Deep Learning',
         description:
           'Early layers of CNNs extract independent features (edges, textures, colors) from raw pixels. Each feature map is an independent transduction check; their combination produces a multi-dimensional representation that downstream layers interpret.',
       },
