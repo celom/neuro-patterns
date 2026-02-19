@@ -58,6 +58,9 @@
     "packages/demo-flow": {
       "name": "@neuro-patterns/demo-flow",
       "version": "0.0.1",
+      "dependencies": {
+        "@neuro-patterns/neuro-patterns": "workspace:*",
+      },
     },
     "packages/demo-hal": {
       "name": "@neuro-patterns/demo-hal",

@@ -89,3 +89,82 @@ describe('PredictiveHierarchy', () => {
     expect(adaptedError).toBeLessThan(firstError);
   });
 });
+
+describe('processWithTrace', () => {
+  it('trace.output matches process() return for identical hierarchies', () => {
+    const a = createPredictiveHierarchy([createNumericLayer(5)]);
+    const b = createPredictiveHierarchy([createNumericLayer(5)]);
+
+    const processResult = a.process(10);
+    const trace = b.processWithTrace(10);
+
+    expect(trace.output).toBe(processResult);
+  });
+
+  it('trace.actuals[0] is the raw input', () => {
+    const h = createPredictiveHierarchy([
+      createNumericLayer(3),
+      createNumericLayer(-1),
+    ]);
+    const trace = h.processWithTrace(42);
+
+    expect(trace.actuals[0]).toBe(42);
+  });
+
+  it('array lengths equal number of layers', () => {
+    const layers = [
+      createNumericLayer(1),
+      createNumericLayer(2),
+      createNumericLayer(3),
+    ];
+    const h = createPredictiveHierarchy(layers);
+    const trace = h.processWithTrace(0);
+
+    expect(trace.predictions).toHaveLength(3);
+    expect(trace.errors).toHaveLength(3);
+    expect(trace.actuals).toHaveLength(3);
+  });
+
+  it('errors reflect prediction-actual mismatch', () => {
+    // Single layer with bias=10: predicts input+10
+    // Input=0 → prediction=10, actual=0, error=0-10=-10
+    const h = createPredictiveHierarchy([createNumericLayer(10)]);
+    const trace = h.processWithTrace(0);
+
+    expect(trace.predictions[0]).toBe(10);
+    expect(trace.errors[0]).toBe(-10);
+  });
+
+  it('process() and processWithTrace() produce identical side effects', () => {
+    const a = createPredictiveHierarchy([
+      createNumericLayer(5),
+      createNumericLayer(-3),
+    ]);
+    const b = createPredictiveHierarchy([
+      createNumericLayer(5),
+      createNumericLayer(-3),
+    ]);
+
+    for (let i = 0; i < 10; i++) {
+      a.process(10);
+      b.processWithTrace(10);
+    }
+
+    expect(a.process(10)).toBe(b.processWithTrace(10).output);
+  });
+
+  it('trace errors reduce over iterations', () => {
+    const h = createPredictiveHierarchy([createNumericLayer(10)]);
+
+    const firstTrace = h.processWithTrace(0);
+    const firstError = Math.abs(firstTrace.errors[0]);
+
+    for (let i = 0; i < 9; i++) {
+      h.processWithTrace(0);
+    }
+    const lastTrace = h.processWithTrace(0);
+    const lastError = Math.abs(lastTrace.errors[0]);
+
+    expect(lastError).toBeLessThan(firstError);
+  });
+});

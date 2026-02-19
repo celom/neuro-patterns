@@ -1,4 +1,10 @@
-import { useState } from 'react';
+import {
+  createPredictiveHierarchy,
+  type CycleTrace,
+  type PredictiveHierarchy,
+  type PredictiveLayer,
+} from '@neuro-patterns/neuro-patterns';
+import { useRef, useState } from 'react';
 import { CodeBlock } from '../code-block';
 import { Controls } from '../controls';
 import { useSimulation } from '../use-simulation';
@@ -10,21 +16,11 @@ interface Vec2 {
   y: number;
 }
 
-interface Layer {
-  estimate: Vec2;
-  prediction: Vec2;
-  error: Vec2;
-  errorMag: number;
-}
-
 type Phase = 'predict' | 'compare' | 'update';
 
 interface State {
   position: Vec2;
-  velocity: Vec2;
-  acceleration: Vec2;
-  jerk: Vec2;
-  layers: Layer[];
+  trace: CycleTrace<Vec2> | null;
   phase: Phase;
   trail: Vec2[];
   predictionTrail: Vec2[];
@@ -53,6 +49,34 @@ function mag(v: Vec2): number {
 }
 const ZERO: Vec2 = { x: 0, y: 0 };
 
+// ── Layer factory ─────────────────────────────────────────────────────────
+
+function createVec2Layer(lr: number): PredictiveLayer<Vec2> {
+  let estimate: Vec2 = ZERO;
+  return {
+    predict(context: Vec2): Vec2 {
+      return add(scale(estimate, 0.6), scale(context, 0.4));
+    },
+    computeError(prediction: Vec2, actual: Vec2): Vec2 {
+      return sub(actual, prediction);
+    },
+    update(error: Vec2): void {
+      estimate = add(estimate, scale(error, lr));
+    },
+  };
+}
+
+// ── Display helper ────────────────────────────────────────────────────────
+
+function getLayerDisplay(trace: CycleTrace<Vec2> | null, i: number) {
+  if (!trace) return { prediction: ZERO, error: ZERO, errorMag: 0 };
+  return {
+    prediction: trace.predictions[i],
+    error: trace.errors[i],
+    errorMag: mag(trace.errors[i]),
+  };
+}
+
 // ── Constants ──────────────────────────────────────────────────────────────
 
 const LAYER_NAMES = ['Position', 'Velocity', 'Acceleration', 'Trajectory'];
@@ -62,7 +86,7 @@ const LAYER_DESCS = [
   'change in velocity',
   'overall motion shape',
 ];
-const LEARNING_RATES = [0.4, 0.25, 0.15, 0.1];
+const LAYER_COUNT = 4;
 const ERROR_REFS = [60, 12, 4, 1.5];
 const CX = 200;
 const CY = 150;
@@ -130,22 +154,22 @@ function getRegimeLabel(s: State): string {
 }
 
 function getWhat(s: State): string {
-  const { cycleCount, totalSurprise, prevTotalSurprise, position, layers } = s;
+  const { cycleCount, totalSurprise, prevTotalSurprise, position, trace } = s;
 
   if (cycleCount < 1)
     return 'The dot begins moving. The hierarchy has no model yet \u2014 every position is unexpected.';
 
-  const posErr = layers[0].errorMag;
+  const pos = getLayerDisplay(trace, 0);
   const rising = totalSurprise > prevTotalSurprise + 20;
   const regime = getRegimeLabel(s);
 
-  if (rising && posErr > 30)
-    return `The motion pattern changed! Position layer expected (${layers[0].prediction.x.toFixed(0)}, ${layers[0].prediction.y.toFixed(0)}), saw (${position.x.toFixed(0)}, ${position.y.toFixed(0)}) \u2014 a genuine surprise.`;
+  if (rising && pos.errorMag > 30)
+    return `The motion pattern changed! Position layer expected (${pos.prediction.x.toFixed(0)}, ${pos.prediction.y.toFixed(0)}), saw (${position.x.toFixed(0)}, ${position.y.toFixed(0)}) \u2014 a genuine surprise.`;
   if (rising)
     return `The ${regime.toLowerCase()} motion is shifting. The model predicted a different trajectory.`;
-  if (posErr < 5)
+  if (pos.errorMag < 5)
     return `Tracking the ${regime.toLowerCase()} smoothly. Predictions match reality \u2014 the hierarchy has learned this motion.`;
-  if (posErr < 15)
+  if (pos.errorMag < 15)
     return `Following the ${regime.toLowerCase()}. Position error is shrinking as the velocity layer refines its estimate.`;
   return `The dot is at (${position.x.toFixed(0)}, ${position.y.toFixed(0)}). Each cycle brings predictions closer to the actual trajectory.`;
 }
@@ -206,20 +230,11 @@ function getImprovement(s: State): string {
 
 // ── Simulation ─────────────────────────────────────────────────────────────
 
-function init(): State {
+function initState(): State {
   const startPos = getRegimePosition(0, 0);
-  const mkLayer = (est: Vec2): Layer => ({
-    estimate: est,
-    prediction: est,
-    error: ZERO,
-    errorMag: 0,
-  });
   return {
     position: startPos,
-    velocity: ZERO,
-    acceleration: ZERO,
-    jerk: ZERO,
-    layers: [mkLayer(startPos), mkLayer(ZERO), mkLayer(ZERO), mkLayer(ZERO)],
+    trace: null,
     phase: 'predict',
     trail: [startPos],
     predictionTrail: [startPos],
@@ -233,7 +248,7 @@ function init(): State {
   };
 }
 
-function step(s: State): State {
+function stepWithTrace(s: State, hierarchy: PredictiveHierarchy<Vec2>): State {
   const time = s.time + 1;
 
   if (s.phase === 'predict') {
@@ -246,32 +261,16 @@ function step(s: State): State {
     }
 
     const position = getRegimePosition(regimeIndex, regimeStep);
-    const velocity = sub(position, s.position);
-    const acceleration = sub(velocity, s.velocity);
-    const jerk = sub(acceleration, s.acceleration);
-
-    // Top-down predictions
-    const posPred = add(s.layers[0].estimate, s.layers[1].estimate);
-    const velPred = add(s.layers[1].estimate, s.layers[2].estimate);
-    const accelPred = add(s.layers[2].estimate, s.layers[3].estimate);
-    const jerkPred = scale(s.layers[3].estimate, 0.95);
-    const predictions = [posPred, velPred, accelPred, jerkPred];
-
-    const layers = s.layers.map((l, i) => ({
-      ...l,
-      prediction: predictions[i],
-    }));
+    const trace = hierarchy.processWithTrace(position);
+    const ghost = trace.predictions[0];
 
     const trail = [...s.trail, position].slice(-TRAIL_LEN);
-    const predictionTrail = [...s.predictionTrail, posPred].slice(-TRAIL_LEN);
+    const predictionTrail = [...s.predictionTrail, ghost].slice(-TRAIL_LEN);
 
     return {
       ...s,
       position,
-      velocity,
-      acceleration,
-      jerk,
-      layers,
+      trace,
       phase: 'compare',
       trail,
       predictionTrail,
@@ -282,25 +281,17 @@ function step(s: State): State {
   }
 
   if (s.phase === 'compare') {
-    const actuals = [s.position, s.velocity, s.acceleration, s.jerk];
-    const layers = s.layers.map((l, i) => {
-      const error = sub(actuals[i], l.prediction);
-      return { ...l, error, errorMag: mag(error) };
-    });
-    const totalSurprise = layers.reduce((sum, l) => sum + l.errorMag, 0);
-    return { ...s, layers, phase: 'update', totalSurprise, time };
+    const totalSurprise = s.trace
+      ? s.trace.errors.reduce((sum: number, e: Vec2) => sum + mag(e), 0)
+      : 0;
+    return { ...s, phase: 'update', totalSurprise, time };
   }
 
   // update phase
-  const layers = s.layers.map((l, i) => ({
-    ...l,
-    estimate: add(l.estimate, scale(l.error, LEARNING_RATES[i])),
-  }));
   const surpriseHistory = [...s.surpriseHistory, s.totalSurprise].slice(-30);
 
   return {
     ...s,
-    layers,
     phase: 'predict',
     surpriseHistory,
     prevTotalSurprise: s.totalSurprise,
@@ -566,9 +557,9 @@ function ChallengeContent() {
 // ── Canvas visualization ───────────────────────────────────────────────────
 
 function TrajectoryCanvas({ state }: { state: State }) {
-  const { position, layers, phase, trail, predictionTrail, regimeIndex } =
-    state;
-  const ghost = layers[0].prediction;
+  const { position, trace, phase, trail, predictionTrail, regimeIndex } = state;
+  const pos = getLayerDisplay(trace, 0);
+  const ghost = pos.prediction;
   const regime = REGIMES[regimeIndex % REGIMES.length];
   const showError = phase === 'compare';
 
@@ -627,7 +618,7 @@ function TrajectoryCanvas({ state }: { state: State }) {
           ))}
 
       {/* Error vector (prediction → actual) */}
-      {showError && mag(layers[0].error) > 2 && (
+      {showError && pos.errorMag > 2 && (
         <line
           x1={ghost.x}
           y1={ghost.y}
@@ -686,14 +677,15 @@ function TrajectoryCanvas({ state }: { state: State }) {
 // ── Layer hierarchy panel ──────────────────────────────────────────────────
 
 function LayerHierarchy({ state }: { state: State }) {
-  const { layers, phase, cycleCount } = state;
+  const { trace, phase, cycleCount } = state;
   const hasError = phase !== 'predict' || cycleCount > 0;
   const errorVisible = phase === 'compare' || phase === 'update';
 
   return (
     <div className="space-y-0.5">
-      {[...layers].reverse().map((layer, ri) => {
-        const idx = layers.length - 1 - ri;
+      {Array.from({ length: LAYER_COUNT }, (_, ri) => {
+        const idx = LAYER_COUNT - 1 - ri;
+        const layer = getLayerDisplay(trace, idx);
         const norm = Math.min(1, layer.errorMag / ERROR_REFS[idx]);
         const barColor =
           norm < 0.3
@@ -741,7 +733,7 @@ function LayerHierarchy({ state }: { state: State }) {
                     <span className="text-[9px] font-mono text-slate-600">
                       {idx === 0
                         ? `pred: (${layer.prediction.x.toFixed(0)}, ${layer.prediction.y.toFixed(0)})`
-                        : `est: ${mag(layer.estimate).toFixed(1)}`}
+                        : `pred: ${mag(layer.prediction).toFixed(1)}`}
                     </span>
                   )}
                 </div>
@@ -769,7 +761,7 @@ function LayerHierarchy({ state }: { state: State }) {
             </div>
 
             {/* Flow arrows between layers */}
-            {ri < layers.length - 1 && (
+            {ri < LAYER_COUNT - 1 && (
               <div className="flex items-center gap-3 my-0.5">
                 <div className="w-20" />
                 <div className="flex-1 flex justify-center gap-6 text-[9px]">
@@ -802,7 +794,21 @@ function LayerHierarchy({ state }: { state: State }) {
 // ── Main component ─────────────────────────────────────────────────────────
 
 export function PredictiveLoopViz() {
-  const sim = useSimulation(init, step, 400);
+  const hierarchyRef = useRef<PredictiveHierarchy<Vec2> | null>(null);
+
+  const sim = useSimulation(
+    () => {
+      hierarchyRef.current = createPredictiveHierarchy([
+        createVec2Layer(0.4),
+        createVec2Layer(0.25),
+        createVec2Layer(0.15),
+        createVec2Layer(0.1),
+      ]);
+      return initState();
+    },
+    (s) => stepWithTrace(s, hierarchyRef.current!),
+    400,
+  );
   const [activeTab, setActiveTab] = useState<'simulation' | 'challenge'>(
     'simulation',
   );

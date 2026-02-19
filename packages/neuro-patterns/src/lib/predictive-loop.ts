@@ -27,6 +27,26 @@ export interface PredictiveHierarchy<T> {
    * return the top layer's prediction.
    */
   process(input: T): T;
+  /**
+   * Run one full predict-error-update sweep and return a
+   * {@link CycleTrace} capturing every intermediate value.
+   */
+  processWithTrace(input: T): CycleTrace<T>;
+}
+
+/**
+ * A trace of all intermediate values from one processing cycle.
+ * Pure data — no callbacks, no side-channel observers.
+ */
+export interface CycleTrace<T> {
+  /** Bottom-up pass outputs. `actuals[0]` is the raw input. */
+  actuals: T[];
+  /** Top-down predictions per layer. */
+  predictions: T[];
+  /** Per-layer errors from {@link PredictiveLayer.computeError}. */
+  errors: T[];
+  /** Top layer's post-update prediction (same as `process()` return). */
+  output: T;
 }
 
 /**
@@ -40,27 +60,40 @@ export interface PredictiveHierarchy<T> {
 export function createPredictiveHierarchy<T>(
   layers: PredictiveLayer<T>[]
 ): PredictiveHierarchy<T> {
+  function processWithTrace(input: T): CycleTrace<T> {
+    // Bottom-up: collect actuals starting from raw input
+    const actuals: T[] = [input];
+    for (let i = 0; i < layers.length - 1; i++) {
+      actuals.push(layers[i].predict(actuals[i]));
+    }
+
+    // Top-down: generate predictions, compute errors, update
+    const predictions: T[] = new Array(layers.length) as T[];
+    const errors: T[] = new Array(layers.length) as T[];
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const prediction = layers[i].predict(
+        i < layers.length - 1 ? actuals[i + 1] : actuals[i]
+      );
+      const actual = actuals[i];
+      const error = layers[i].computeError(prediction, actual);
+      layers[i].update(error);
+      predictions[i] = prediction;
+      errors[i] = error;
+    }
+
+    // Return top layer's prediction as the hierarchy output
+    const output = layers[layers.length - 1].predict(
+      actuals[actuals.length - 1]
+    );
+
+    return { actuals, predictions, errors, output };
+  }
+
   return {
     layers,
+    processWithTrace,
     process(input: T): T {
-      // Bottom-up: collect actuals starting from raw input
-      const actuals: T[] = [input];
-      for (let i = 0; i < layers.length - 1; i++) {
-        actuals.push(layers[i].predict(actuals[i]));
-      }
-
-      // Top-down: generate predictions, compute errors, update
-      for (let i = layers.length - 1; i >= 0; i--) {
-        const prediction = layers[i].predict(
-          i < layers.length - 1 ? actuals[i + 1] : actuals[i]
-        );
-        const actual = actuals[i];
-        const error = layers[i].computeError(prediction, actual);
-        layers[i].update(error);
-      }
-
-      // Return top layer's prediction as the hierarchy output
-      return layers[layers.length - 1].predict(actuals[actuals.length - 1]);
+      return processWithTrace(input).output;
     },
   };
 }
