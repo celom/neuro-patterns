@@ -17,6 +17,11 @@ Neuro Patterns is a TypeScript library cataloging design patterns for cognitive 
 | 5 | Memory Consolidation Loop | `memory-consolidation.ts` | Temporal persistence: fast buffer, selective replay, slow consolidation |
 | 6 | Heterophenomenological Observer | `heterophenomenological-observer.ts` | Meta-level monitoring: self-reports vs observations, divergence detection |
 | 7 | Adaptive Repertoire | `adaptive-repertoire.ts` | Cooperative population coding: differently-wrong members cross-check to cancel errors |
+| 8 | Neuromodulatory Dial | `neuromodulatory-dial.ts` | Four-channel gain modulation: DA/NE/ACh/5-HT cross-cutting meta-control |
+| 9 | Narrative Self Aggregator | `narrative-self.ts` | Event-sourced identity: episode segmentation, editorial strategies, Multiple Drafts |
+| 10 | Repertoire of Counterfactuals | `counterfactual-engine.ts` | Decoupled modal reasoning: interventions, simulation without update, contrastive ranking |
+| 11 | Intentional Stance Adapter | `intentional-stance.ts` | Attributed belief-desire interface: behavior observation, stance demotion |
+| 12 | Afferent Transducer | `afferent-transducer.ts` | Sensory boundary: independent dimension checks, appraisal routing |
 
 All modules live in `packages/neuro-patterns/src/lib/`. Integration tests in `composition.spec.ts` validate cross-pattern composition.
 

@@ -90,9 +90,17 @@ Wraps any subsystem and attributes beliefs, desires, and intentions to it from o
 
 **Real-world uses:** Dennett's intentional stance (1987), Theory of Mind in social neuroscience (Saxe & Kanwisher 2003), BDI agent architecture (Bratman 1987; Rao & Georgeff 1995), multi-agent modeling with interactive POMDPs (Gmytrasiewicz & Doshi 2005).
 
+### Afferent Transducer
+
+Translates raw sensory input into pattern-native signals through independent appraisal dimension checks (valence, arousal, novelty, goal-relevance, conflict). Each check maps to a specific nucleus-to-modulator projection pathway, producing an appraisal profile that routes to downstream patterns without cross-dimensional access.
+
+**Think of it like:** A border checkpoint with five independent inspectors -- each stamps the package for one dimension (dangerous? urgent? novel? relevant? conflicting?) without seeing each other's stamps. Only after all stamps are collected does the routing clerk decide where to send the package.
+
+**Real-world uses:** Scherer's Component Process Model (2009), LeDoux's dual-route amygdala processing (1996), Damasio's somatic marker hypothesis (1994), Craig's interoceptive inference (2009), Ochsner & Gross reappraisal (2005).
+
 ## Composition
 
-The patterns compose. This is not an accident -- it's a design principle. Every pattern specifies how it wires to the others, and the library validates these compositions with integration tests (21 composition seams tested).
+The patterns compose. This is not an accident -- it's a design principle. Every pattern specifies how it wires to the others, and the library validates these compositions with integration tests (26 composition seams tested).
 
 A full pipeline might look like:
 
@@ -102,7 +110,7 @@ Adaptive Repertoire  →  Pandemonium Engine  →  Global Workspace  →  Memory
    population)              contender)             all modules)           over time)               model)
 ```
 
-With the **Neuromodulatory Dial** adjusting operating parameters across all patterns, the **Narrative Self Aggregator** constructing revisable identity from memory traces, the **Repertoire of Counterfactuals** exploring hypothetical alternatives through decoupled simulation, the **Intentional Stance Adapter** attributing beliefs and desires to any subsystem, and the **Heterophenomenological Observer** monitoring everything for self-report / observation divergence.
+With the **Neuromodulatory Dial** adjusting operating parameters across all patterns, the **Narrative Self Aggregator** constructing revisable identity from memory traces, the **Repertoire of Counterfactuals** exploring hypothetical alternatives through decoupled simulation, the **Intentional Stance Adapter** attributing beliefs and desires to any subsystem, the **Afferent Transducer** translating raw input into appraisal-routed signals, and the **Heterophenomenological Observer** monitoring everything for self-report / observation divergence.
 
 Validated composition seams include:
 
@@ -124,6 +132,11 @@ Validated composition seams include:
 - **Intentional Stance → Observer:** Prediction accuracy as self-report for divergence detection
 - **Intentional Stance + Counterfactuals:** Adapter interprets simulated (counterfactual) behavior
 - **Intentional Stance wraps Pandemonium:** BehaviorTap observes competition outcomes without side effects
+- **Transducer → Dial → Predictive Loop:** Arousal drives NE, NE modulates precision
+- **Transducer → Global Workspace:** Salience-gated broadcast via appraisalAsBroadcast
+- **Transducer → Pandemonium:** Appraisal modulates demon strengths
+- **Dial ↔ Transducer:** Bidirectional gain modulation
+- **Transducer → Observer:** Drafts as self-reports for divergence detection
 
 ## Pattern format
 
@@ -157,7 +170,7 @@ bun install
 # build
 bunx nx build neuro-patterns
 
-# test (209 tests across 11 spec files + composition tests)
+# test (268 tests across 14 spec files + composition tests)
 bunx nx test neuro-patterns
 
 # lint & typecheck
@@ -183,7 +196,10 @@ neuro-patterns/
           narrative-self.ts           # Pattern #8
           counterfactual-engine.ts    # Pattern #9
           intentional-stance.ts       # Pattern #10
+          afferent-transducer.ts      # Pattern #11
           composition.spec.ts         # cross-pattern integration tests
+          use-case-student-assistant.spec.ts           # isolated use-case tests
+          use-case-student-assistant-evolution.spec.ts # temporal evolution tests
   nx.json                     # Nx workspace config
   package.json                # root workspace
 ```
