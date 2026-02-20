@@ -376,7 +376,7 @@ export function stepState(s: State, strategyId: StrategyId): State {
 
     const strategy = buildStrategy<BehaviorId>(strategyId);
     const pandemonium = createPandemonium(demons, strategy);
-    const { rawBids, selected } = pandemonium.competeWit  hTrace(env);
+    const { rawBids, selected } = pandemonium.competeWithTrace(env);
 
     const winnerSet = new Set(selected.map((b) => b.output));
 
