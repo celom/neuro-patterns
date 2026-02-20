@@ -30,12 +30,28 @@ export interface InhibitionStrategy<O> {
 }
 
 /**
+ * Full record of a single competition event.
+ * Pure data — the Pandemonium does not consume this trace.
+ * Downstream patterns (Observer, Narrative Self, Dial) may.
+ */
+export interface CompetitionTrace<O> {
+  /** All demon bids before inhibition (striatal activation field). */
+  rawBids: Bid<O>[];
+  /** Bids that survived the inhibition strategy (post-pallidal release). */
+  selected: Bid<O>[];
+  /** Bids eliminated by inhibition. Empty for softmax (all survive). */
+  suppressed: Bid<O>[];
+}
+
+/**
  * Orchestrates parallel competition: runs every demon, collects their
  * bids, and applies an {@link InhibitionStrategy} to produce the final result.
  */
 export interface Pandemonium<I, O> {
   /** Broadcast the input to all demons and return the bids that survive inhibition. */
   compete(input: I): Bid<O>[];
+  /** Run a full competition and return the {@link CompetitionTrace} capturing every intermediate value. */
+  competeWithTrace(input: I): CompetitionTrace<O>;
 }
 
 /**
@@ -105,10 +121,18 @@ export function createPandemonium<I, O>(
   demons: Demon<I, O>[],
   strategy: InhibitionStrategy<O>
 ): Pandemonium<I, O> {
+  function competeWithTrace(input: I): CompetitionTrace<O> {
+    const rawBids = demons.map((d) => d.evaluate(input));
+    const selected = strategy.select(rawBids);
+    const selectedOutputs = new Set(selected.map((b) => b.output));
+    const suppressed = rawBids.filter((b) => !selectedOutputs.has(b.output));
+    return { rawBids, selected, suppressed };
+  }
+
   return {
+    competeWithTrace,
     compete(input: I): Bid<O>[] {
-      const bids = demons.map((d) => d.evaluate(input));
-      return strategy.select(bids);
+      return competeWithTrace(input).selected;
     },
   };
 }
@@ -117,7 +141,8 @@ type PandemoniumParticipants =
   | 'demon'
   | 'bid'
   | 'inhibitionStrategy'
-  | 'pandemonium';
+  | 'pandemonium'
+  | 'competitionTrace';
 
 /** Pattern descriptor for the Pandemonium Engine architecture. */
 export const PANDEMONIUM: NeuralPattern<PandemoniumParticipants> = {
@@ -142,6 +167,10 @@ export const PANDEMONIUM: NeuralPattern<PandemoniumParticipants> = {
     pandemonium: {
       name: 'Pandemonium',
       role: 'Orchestrates the competition: runs all demons, collects bids, and applies the inhibition strategy.',
+    },
+    competitionTrace: {
+      name: 'CompetitionTrace',
+      role: 'Records all bids before and after inhibition — the full competition event as pure data.',
     },
   },
   collaborations: [

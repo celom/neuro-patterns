@@ -41,3 +41,7 @@
   transition: width 300ms ease-out, height 300ms ease-out, background-color 300ms ease-out,
     opacity 300ms ease-out, transform 300ms ease-out;
 }
+
+.arena-transition {
+  transition: opacity 300ms ease-out, r 300ms ease-out, fill-opacity 300ms ease-out;
+}

@@ -67,6 +67,106 @@ describe('Pandemonium', () => {
     });
   });
 
+  describe('competeWithTrace', () => {
+    it('rawBids contains all demon bids', () => {
+      const p = createPandemonium(demons, winnerTakeAll());
+      const trace = p.competeWithTrace('hello world');
+      expect(trace.rawBids).toHaveLength(3);
+      const outputs = trace.rawBids.map((b) => b.output).sort();
+      expect(outputs).toEqual(['command', 'greeting', 'question']);
+    });
+
+    it('selected matches compete() output', () => {
+      // Use deterministic demons so both calls produce the same result
+      const deterministic: Demon<string, string>[] = [
+        { evaluate: () => ({ output: 'a', strength: 0.9 }) },
+        { evaluate: () => ({ output: 'b', strength: 0.5 }) },
+        { evaluate: () => ({ output: 'c', strength: 0.2 }) },
+      ];
+      const strategy = winnerTakeAll<string>();
+      const p = createPandemonium(deterministic, strategy);
+      const trace = p.competeWithTrace('x');
+      const direct = p.compete('x');
+      expect(trace.selected).toEqual(direct);
+    });
+
+    it('partition invariant: rawBids = selected ∪ suppressed', () => {
+      const p = createPandemonium(demons, topK(2));
+      const trace = p.competeWithTrace('hello world');
+      expect(trace.rawBids.length).toBe(
+        trace.selected.length + trace.suppressed.length
+      );
+      const selectedOutputs = new Set(trace.selected.map((b) => b.output));
+      const suppressedOutputs = new Set(trace.suppressed.map((b) => b.output));
+      // Disjoint: no output in both sets
+      for (const o of selectedOutputs) {
+        expect(suppressedOutputs.has(o)).toBe(false);
+      }
+    });
+
+    it('WTA: suppressed contains all but the winner', () => {
+      const p = createPandemonium(demons, winnerTakeAll());
+      const trace = p.competeWithTrace('hello world');
+      expect(trace.selected).toHaveLength(1);
+      expect(trace.suppressed).toHaveLength(2);
+    });
+
+    it('topK: suppressed contains bottom demons', () => {
+      const p = createPandemonium(demons, topK(2));
+      const trace = p.competeWithTrace('hello world');
+      expect(trace.selected).toHaveLength(2);
+      expect(trace.suppressed).toHaveLength(1);
+    });
+
+    it('softmax: suppressed is empty (all survive)', () => {
+      const p = createPandemonium(demons, softmax(1));
+      const trace = p.competeWithTrace('hello world');
+      expect(trace.suppressed).toHaveLength(0);
+      expect(trace.selected).toHaveLength(3);
+    });
+
+    it('softmax: selected strengths sum to 1', () => {
+      const p = createPandemonium(demons, softmax(1));
+      const trace = p.competeWithTrace('hello world');
+      const total = trace.selected.reduce((sum, b) => sum + b.strength, 0);
+      expect(total).toBeCloseTo(1.0);
+    });
+
+    it('rawBids strengths reflect original demon evaluations', () => {
+      const fixed: Demon<string, string>[] = [
+        { evaluate: () => ({ output: 'x', strength: 0.42 }) },
+        { evaluate: () => ({ output: 'y', strength: 0.77 }) },
+      ];
+      const p = createPandemonium(fixed, winnerTakeAll());
+      const trace = p.competeWithTrace('anything');
+      const x = trace.rawBids.find((b) => b.output === 'x');
+      const y = trace.rawBids.find((b) => b.output === 'y');
+      expect(x?.strength).toBe(0.42);
+      expect(y?.strength).toBe(0.77);
+    });
+
+    it('rawBids preserve original strengths even when strategy redistributes', () => {
+      const fixed: Demon<string, string>[] = [
+        { evaluate: () => ({ output: 'a', strength: 0.9 }) },
+        { evaluate: () => ({ output: 'b', strength: 0.1 }) },
+      ];
+      const p = createPandemonium(fixed, softmax(1));
+      const trace = p.competeWithTrace('anything');
+      const a = trace.rawBids.find((b) => b.output === 'a');
+      const b = trace.rawBids.find((b) => b.output === 'b');
+      expect(a?.strength).toBe(0.9);
+      expect(b?.strength).toBe(0.1);
+    });
+
+    it('empty demons: all arrays empty', () => {
+      const p = createPandemonium([], winnerTakeAll<string>());
+      const trace = p.competeWithTrace('test');
+      expect(trace.rawBids).toEqual([]);
+      expect(trace.selected).toEqual([]);
+      expect(trace.suppressed).toEqual([]);
+    });
+  });
+
   describe('softmax', () => {
     it('should return all bids with redistributed strengths', () => {
       const p = createPandemonium(demons, softmax(1));
