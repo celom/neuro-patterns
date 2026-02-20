@@ -41,21 +41,26 @@ function demonPosition(index: number): DemonPos {
   };
 }
 
+type Anchor = 'start' | 'middle' | 'end';
+
 function labelPosition(pos: DemonPos): {
   x: number;
   y: number;
-  anchor: string;
+  anchor: Anchor;
 } {
   const rad = (pos.angle * Math.PI) / 180;
   const x = CX + LABEL_R * Math.cos(rad);
   const y = CY + LABEL_R * Math.sin(rad);
-  // Text anchor based on position
-  const anchor =
-    Math.abs(pos.angle) > 150 || Math.abs(pos.angle) < 30
-      ? 'middle'
-      : pos.angle > 0 && pos.angle < 180
-        ? 'start'
-        : 'end';
+  // Normalize angle to [0, 360) for reliable quadrant checks
+  const norm = ((pos.angle % 360) + 360) % 360;
+  let anchor: Anchor;
+  if ((norm >= 250 && norm <= 290) || (norm >= 70 && norm <= 110)) {
+    anchor = 'middle';
+  } else if (norm > 290 || norm < 70) {
+    anchor = 'start';
+  } else {
+    anchor = 'end';
+  }
   return { x, y, anchor };
 }
 

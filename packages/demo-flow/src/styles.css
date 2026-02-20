@@ -45,3 +45,12 @@
 .arena-transition {
   transition: opacity 300ms ease-out, r 300ms ease-out, fill-opacity 300ms ease-out;
 }
+
+.ripple-transition {
+  transition: opacity 300ms ease-out, r 300ms ease-out, fill 300ms ease-out,
+    stroke 300ms ease-out, cx 300ms ease-out, cy 300ms ease-out;
+}
+
+.focus-transition {
+  transition: all 300ms ease-out;
+}
