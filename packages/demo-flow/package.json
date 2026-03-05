@@ -1,8 +1,0 @@
-{
-  "name": "@neuro-patterns/demo-flow",
-  "version": "0.0.1",
-  "private": true,
-  "dependencies": {
-    "@neuro-patterns/neuro-patterns": "workspace:*"
-  }
-}
