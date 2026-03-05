@@ -7,6 +7,7 @@
       "dependencies": {
         "@tailwindcss/vite": "^4.1.18",
         "react-dom": "^19.2.4",
+        "react-router-dom": "6.30.3",
       },
       "devDependencies": {
         "@anthropic-ai/sdk": "^0.76.0",
@@ -55,13 +56,6 @@
         "vitest": "^4.0.0",
       },
     },
-    "packages/demo-flow": {
-      "name": "@neuro-patterns/demo-flow",
-      "version": "0.0.1",
-      "dependencies": {
-        "@neuro-patterns/neuro-patterns": "workspace:*",
-      },
-    },
     "packages/demo-hal": {
       "name": "@neuro-patterns/demo-hal",
       "version": "0.0.1",
@@ -72,6 +66,10 @@
     },
     "packages/demo-triage": {
       "name": "@neuro-patterns/demo-triage",
+      "version": "0.0.1",
+    },
+    "packages/demo-viz": {
+      "name": "@neuro-patterns/demo-viz",
       "version": "0.0.1",
     },
     "packages/neuro-patterns": {
@@ -504,13 +502,13 @@
 
     "@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@0.2.4", "", { "dependencies": { "@emnapi/core": "^1.1.0", "@emnapi/runtime": "^1.1.0", "@tybys/wasm-util": "^0.9.0" } }, "sha512-9zESzOO5aDByvhIAsOy9TbpZ0Ur2AJbUI7UT73kcUTS2mxAMHOBaa1st/jAymNoCtvrit99kkzT1FZuXVcgfIQ=="],
 
-    "@neuro-patterns/demo-flow": ["@neuro-patterns/demo-flow@workspace:packages/demo-flow"],
-
     "@neuro-patterns/demo-hal": ["@neuro-patterns/demo-hal@workspace:packages/demo-hal"],
 
     "@neuro-patterns/demo-tars": ["@neuro-patterns/demo-tars@workspace:packages/demo-tars"],
 
     "@neuro-patterns/demo-triage": ["@neuro-patterns/demo-triage@workspace:packages/demo-triage"],
+
+    "@neuro-patterns/demo-viz": ["@neuro-patterns/demo-viz@workspace:packages/demo-viz"],
 
     "@neuro-patterns/neuro-patterns": ["@neuro-patterns/neuro-patterns@workspace:packages/neuro-patterns"],
 
@@ -599,6 +597,8 @@
     "@phenomnomnominal/tsquery": ["@phenomnomnominal/tsquery@6.1.4", "", { "dependencies": { "@types/esquery": "^1.5.0", "esquery": "^1.5.0" }, "peerDependencies": { "typescript": "^3 || ^4 || ^5" } }, "sha512-3tHlGy/fxjJCHqIV8nelAzbRTNkCUY+k7lqBGKNuQz99H2OKGRt6oU+U2SZs6LYrbOe8mxMFl6kq6gzHapFRkw=="],
 
     "@polka/url": ["@polka/url@1.0.0-next.29", "", {}, "sha512-wwQAWhWSuHaag8c4q/KN/vCoeOJYshAIvMQwD4GpSb3OiZklFfvAgmj0VCBBImRpuF/aFgIRzllXlVX93Jevww=="],
+
+    "@remix-run/router": ["@remix-run/router@1.23.2", "", {}, "sha512-Ic6m2U/rMjTkhERIa/0ZtXJP17QUi2CbWE7cqx4J58M8aA3QTfW+2UlQ4psvTX9IO1RfNVhK3pcpdjej7L+t2w=="],
 
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.0.0-beta.27", "", {}, "sha512-+d0F4MKMCbeVUJwG96uQ4SgAznZNSq93I3V+9NHA4OpvqG8mRCpGdKmK8l/dl02h2CCDHwW2FqilnTyDcAnqjA=="],
 
@@ -1981,6 +1981,10 @@
     "react-is": ["react-is@17.0.2", "", {}, "sha512-w2GsyukL62IJnlaff/nRegPQR94C/XXamvMWmSHRJ4y7Ts/4ocGRmTHvOs8PSE6pB3dWOrD/nueuU5sduBsQ4w=="],
 
     "react-refresh": ["react-refresh@0.17.0", "", {}, "sha512-z6F7K9bV85EfseRCp2bzrpyQ0Gkw1uLoCel9XBVWPg/TjRj94SkJzUTGfOa4bs7iJvBWtQG0Wq7wnI0syw3EBQ=="],
+
+    "react-router": ["react-router@6.30.3", "", { "dependencies": { "@remix-run/router": "1.23.2" }, "peerDependencies": { "react": ">=16.8" } }, "sha512-XRnlbKMTmktBkjCLE8/XcZFlnHvr2Ltdr1eJX4idL55/9BbORzyZEaIkBFDhFGCEWBBItsVrDxwx3gnisMitdw=="],
+
+    "react-router-dom": ["react-router-dom@6.30.3", "", { "dependencies": { "@remix-run/router": "1.23.2", "react-router": "6.30.3" }, "peerDependencies": { "react": ">=16.8", "react-dom": ">=16.8" } }, "sha512-pxPcv1AczD4vso7G4Z3TKcvlxK7g7TNt3/FNGMhfqyntocvYKj+GCatfigGDjbLozC4baguJ0ReCigoDJXb0ag=="],
 
     "readable-stream": ["readable-stream@3.6.2", "", { "dependencies": { "inherits": "^2.0.3", "string_decoder": "^1.1.1", "util-deprecate": "^1.0.1" } }, "sha512-9u/sniCrY3D5WdsERHzHE4G2YCXqoG5FTHUiCC4SIbr6XcLZBY05ya9EKjYek9O5xOAwjGq+1JdGBAS7Q9ScoA=="],
 
