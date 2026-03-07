@@ -11,9 +11,9 @@ Each pattern gets three showcase sections:
 ## Patterns
 
 ### 1. Predictive Loop
-- [ ] Visual: Hierarchical prediction-error flow (top-down predictions meet bottom-up errors, precision-weighted updates)
-- [ ] Code Demo: Real-world scenario using `createPredictiveHierarchy`
-- [ ] Use Cases: Real-world analogies
+- [x] Visual: Hierarchical prediction-error flow (top-down predictions meet bottom-up errors, precision-weighted updates)
+- [x] Code Demo: Real-world scenario using `createPredictiveHierarchy`
+- [x] Use Cases: Real-world analogies
 
 ### 2. Pandemonium Engine
 - [ ] Visual: Competing demons with bidding, inhibition, and winner selection
