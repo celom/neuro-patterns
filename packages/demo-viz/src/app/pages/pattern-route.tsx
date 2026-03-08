@@ -1,11 +1,12 @@
-import { useParams, Navigate } from 'react-router-dom';
-import { patterns } from '../patterns';
+import { Navigate, useParams } from 'react-router-dom';
+import type { ReactNode } from 'react';
 import { PatternPage } from '../components/pattern-page';
-import {
-  PredictiveLoopVisualization,
-  PredictiveLoopCodeDemo,
-  PredictiveLoopUseCases,
-} from '../patterns/predictive-loop';
+import { patterns } from '../patterns';
+import { PredictiveLoopDocumentation } from '../patterns/predictive-loop';
+
+const documentation: Record<string, ReactNode> = {
+  'predictive-loop': <PredictiveLoopDocumentation />,
+};
 
 export function PatternRoute() {
   const { patternId } = useParams<{ patternId: string }>();
@@ -15,17 +16,7 @@ export function PatternRoute() {
     return <Navigate to="/" replace />;
   }
 
-  // Pattern-specific content
-  if (pattern.id === 'predictive-loop') {
-    return (
-      <PatternPage
-        pattern={pattern}
-        visual={<PredictiveLoopVisualization />}
-        codeDemo={<PredictiveLoopCodeDemo />}
-        useCases={<PredictiveLoopUseCases />}
-      />
-    );
-  }
-
-  return <PatternPage pattern={pattern} />;
+  return (
+    <PatternPage pattern={pattern} documentation={documentation[pattern.id]} />
+  );
 }

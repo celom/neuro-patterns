@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react';
 import type { PatternEntry } from '../patterns';
 
-type Tab = 'visual' | 'code' | 'use-cases';
+type Tab = 'documentation' | 'visual' | 'code' | 'use-cases';
 
 const tabs: { key: Tab; label: string }[] = [
+  { key: 'documentation', label: 'Documentation' },
   { key: 'visual', label: 'Visualization' },
   { key: 'code', label: 'Code Demo' },
   { key: 'use-cases', label: 'Use Cases' },
@@ -11,6 +12,7 @@ const tabs: { key: Tab; label: string }[] = [
 
 interface PatternPageProps {
   pattern: PatternEntry;
+  documentation?: ReactNode;
   visual?: ReactNode;
   codeDemo?: ReactNode;
   useCases?: ReactNode;
@@ -18,13 +20,15 @@ interface PatternPageProps {
 
 export function PatternPage({
   pattern,
+  documentation,
   visual,
   codeDemo,
   useCases,
 }: PatternPageProps) {
-  const [activeTab, setActiveTab] = useState<Tab>('visual');
+  const [activeTab, setActiveTab] = useState<Tab>('documentation');
 
   const content: Record<Tab, ReactNode | undefined> = {
+    documentation,
     visual,
     code: codeDemo,
     'use-cases': useCases,
@@ -81,6 +85,7 @@ function Placeholder({ tab, pattern }: { tab: Tab; pattern: PatternEntry }) {
     <div className="flex items-center justify-center h-full">
       <div className="text-center">
         <p className="text-text-muted text-sm">
+          {tab === 'documentation' && `Documentation for ${pattern.name}`}
           {tab === 'visual' && `Visualization for ${pattern.name}`}
           {tab === 'code' && `Code demo for ${pattern.name}`}
           {tab === 'use-cases' && `Use cases for ${pattern.name}`}
