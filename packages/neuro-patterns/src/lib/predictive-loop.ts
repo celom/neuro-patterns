@@ -12,6 +12,30 @@ export interface PredictiveLayer<T> {
   computeError(prediction: T, actual: T): T;
   /** Adjust the layer's internal model using the error signal. */
   update(error: T): void;
+  /**
+   * Optional: expose the layer's current internal state for
+   * introspection. Supports composition with Observer, Narrative Self,
+   * and Neuromodulatory Dial without requiring escape hatches.
+   * Implementations that are genuinely opaque (e.g. neural network
+   * weights) may omit this.
+   */
+  state?(): T;
+}
+
+/**
+ * Options for iterative settling. The hierarchy runs predict-error-update
+ * sweeps until the error convergence predicate is satisfied or the
+ * iteration budget is exhausted — whichever comes first.
+ */
+export interface SettleOptions<T> {
+  /** Maximum number of sweeps to run. */
+  maxIterations: number;
+  /**
+   * Return true when the hierarchy has settled sufficiently.
+   * Receives the current cycle's errors and the iteration index.
+   * When omitted, the hierarchy always runs all maxIterations sweeps.
+   */
+  hasConverged?: (errors: T[], iteration: number) => boolean;
 }
 
 /**
@@ -24,7 +48,8 @@ export interface PredictiveHierarchy<T> {
   layers: PredictiveLayer<T>[];
   /**
    * Run one full predict-error-update sweep across all layers and
-   * return the top layer's prediction.
+   * return the top layer's prediction. Equivalent to
+   * `settle(input, { maxIterations: 1 }).output`.
    */
   process(input: T): T;
   /**
@@ -32,6 +57,13 @@ export interface PredictiveHierarchy<T> {
    * {@link CycleTrace} capturing every intermediate value.
    */
   processWithTrace(input: T): CycleTrace<T>;
+  /**
+   * Iteratively run predict-error-update sweeps until convergence or
+   * budget exhaustion. Returns a {@link SettlingTrace} containing
+   * per-iteration snapshots. This is the primary API for predictive
+   * coding — single-sweep `process()` is the degenerate case.
+   */
+  settle(input: T, options: SettleOptions<T>): SettlingTrace<T>;
 }
 
 /**
@@ -39,13 +71,29 @@ export interface PredictiveHierarchy<T> {
  * Pure data — no callbacks, no side-channel observers.
  */
 export interface CycleTrace<T> {
-  /** Bottom-up pass outputs. `actuals[0]` is the raw input. */
+  /** Bottom-up evidence at each layer. `actuals[0]` is the raw input. */
   actuals: T[];
   /** Top-down predictions per layer. */
   predictions: T[];
   /** Per-layer errors from {@link PredictiveLayer.computeError}. */
   errors: T[];
   /** Top layer's post-update prediction (same as `process()` return). */
+  output: T;
+}
+
+/**
+ * The full record of an iterative settling run. Contains the trace
+ * from each iteration and whether the hierarchy converged before
+ * exhausting its iteration budget.
+ */
+export interface SettlingTrace<T> {
+  /** Per-iteration cycle traces, in order. */
+  iterations: CycleTrace<T>[];
+  /** True if {@link SettleOptions.hasConverged} returned true. */
+  converged: boolean;
+  /** Number of iterations actually executed. */
+  iterationCount: number;
+  /** The final output (same as last iteration's output). */
   output: T;
 }
 
@@ -62,7 +110,7 @@ export function createPredictiveHierarchy<T>(
   layers: PredictiveLayer<T>[],
 ): PredictiveHierarchy<T> {
   function processWithTrace(input: T): CycleTrace<T> {
-    // Bottom-up: collect actuals starting from raw input
+    // Bottom-up: collect evidence at each layer, starting from raw input
     const actuals: T[] = [input];
     for (let i = 0; i < layers.length - 1; i++) {
       actuals.push(layers[i].predict(actuals[i]));
@@ -71,7 +119,6 @@ export function createPredictiveHierarchy<T>(
     // Top-down: generate predictions, compute errors, update
     const predictions: T[] = new Array(layers.length);
     const errors: T[] = new Array(layers.length);
-    //
     for (let i = layers.length - 1; i >= 0; i--) {
       const prediction = layers[i].predict(
         i < layers.length - 1 ? actuals[i + 1] : actuals[i],
@@ -91,9 +138,33 @@ export function createPredictiveHierarchy<T>(
     return { actuals, predictions, errors, output };
   }
 
+  function settle(input: T, options: SettleOptions<T>): SettlingTrace<T> {
+    const iterations: CycleTrace<T>[] = [];
+    let converged = false;
+
+    for (let i = 0; i < options.maxIterations; i++) {
+      const trace = processWithTrace(input);
+      iterations.push(trace);
+
+      if (options.hasConverged?.(trace.errors, i)) {
+        converged = true;
+        break;
+      }
+    }
+
+    const last = iterations[iterations.length - 1];
+    return {
+      iterations,
+      converged,
+      iterationCount: iterations.length,
+      output: last.output,
+    };
+  }
+
   return {
     layers,
     processWithTrace,
+    settle,
     process(input: T): T {
       return processWithTrace(input).output;
     },
@@ -116,7 +187,7 @@ export const PREDICTIVE_LOOP: NeuralPattern<PredictiveLoopParticipants> = {
     },
     hierarchy: {
       name: 'PredictiveHierarchy',
-      role: 'Chains layers so predictions flow top-down and errors flow bottom-up, orchestrating the full conjecture-and-criticism cycle.',
+      role: 'Chains layers so predictions flow top-down and errors flow bottom-up, orchestrating iterative conjecture-and-criticism cycles until the hierarchy settles.',
     },
   },
   collaborations: [

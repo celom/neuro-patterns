@@ -91,6 +91,13 @@ Engine (4), Composition bridges (4), Descriptor (2)
 - IMPLEMENTED as "Afferent Transducer" (renamed per Dennett's condition)
 - See [appraisal-transducer-critique.md](appraisal-transducer-critique.md) for full analysis
 
+## Session 10: Predictive Loop Critique (2026-03-08)
+- Pattern #2 fails hard-to-vary: single sweep is non-load-bearing, context ignored, layers require escape hatch
+- Position: extend with iterative settling (SettlingConfig), context-dependent predict(), optional ReadableLayer
+- Key argument: settling IS the phenomenon, not implementation detail (sorting analogy)
+- Constructor-theoretic: single pass does not achieve the claimed transformation (local consistency)
+- See [predictive-loop-critique.md](predictive-loop-critique.md) for full analysis
+
 ## Shared Architectural Principles
 1. Substrate independence (mine) 2. Composability 3. Anti-Cartesian (Dennett)
 4. Hard-to-vary (mine) 5. Neuroanatomical grounding (Damasio)

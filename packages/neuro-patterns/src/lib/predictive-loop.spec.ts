@@ -18,6 +18,24 @@ function createNumericLayer(bias: number): PredictiveLayer<number> {
   };
 }
 
+function createStatefulLayer(bias: number): PredictiveLayer<number> {
+  let currentBias = bias;
+  return {
+    predict(context: number): number {
+      return context + currentBias;
+    },
+    computeError(prediction: number, actual: number): number {
+      return actual - prediction;
+    },
+    update(error: number): void {
+      currentBias += error * 0.1;
+    },
+    state(): number {
+      return currentBias;
+    },
+  };
+}
+
 describe('PredictiveHierarchy', () => {
   it('should produce a different output after processing corrects its model', () => {
     const hierarchy = createPredictiveHierarchy([createNumericLayer(10)]);
@@ -166,5 +184,136 @@ describe('processWithTrace', () => {
     const lastError = Math.abs(lastTrace.errors[0]);
 
     expect(lastError).toBeLessThan(firstError);
+  });
+});
+
+describe('settle', () => {
+  it('runs the specified number of iterations when no convergence predicate is given', () => {
+    const h = createPredictiveHierarchy([createNumericLayer(10)]);
+    const result = h.settle(0, { maxIterations: 5 });
+
+    expect(result.iterationCount).toBe(5);
+    expect(result.iterations).toHaveLength(5);
+    expect(result.converged).toBe(false);
+  });
+
+  it('stops early when convergence predicate is satisfied', () => {
+    const h = createPredictiveHierarchy([createNumericLayer(10)]);
+    const result = h.settle(0, {
+      maxIterations: 100,
+      hasConverged: (errors) => Math.abs(errors[0] as number) < 1,
+    });
+
+    expect(result.converged).toBe(true);
+    expect(result.iterationCount).toBeLessThan(100);
+  });
+
+  it('output matches the last iteration trace output', () => {
+    const h = createPredictiveHierarchy([createNumericLayer(5)]);
+    const result = h.settle(0, { maxIterations: 10 });
+
+    const lastIteration = result.iterations[result.iterations.length - 1];
+    expect(result.output).toBe(lastIteration.output);
+  });
+
+  it('produces identical state to the same number of manual process() calls', () => {
+    const a = createPredictiveHierarchy([
+      createNumericLayer(5),
+      createNumericLayer(-3),
+    ]);
+    const b = createPredictiveHierarchy([
+      createNumericLayer(5),
+      createNumericLayer(-3),
+    ]);
+
+    const settleResult = a.settle(10, { maxIterations: 20 });
+
+    let lastOutput = 0;
+    for (let i = 0; i < 20; i++) {
+      lastOutput = b.process(10);
+    }
+
+    // After same number of iterations, last outputs should match
+    expect(settleResult.output).toBe(lastOutput);
+  });
+
+  it('errors decrease across iterations in the settling trace', () => {
+    const h = createPredictiveHierarchy([createNumericLayer(10)]);
+    const result = h.settle(0, { maxIterations: 10 });
+
+    const firstError = Math.abs(result.iterations[0].errors[0] as number);
+    const lastError = Math.abs(
+      result.iterations[result.iterations.length - 1].errors[0] as number,
+    );
+
+    expect(lastError).toBeLessThan(firstError);
+  });
+
+  it('settles a multi-layer hierarchy to near-zero error', () => {
+    const h = createPredictiveHierarchy([
+      createNumericLayer(5),
+      createNumericLayer(-3),
+      createNumericLayer(2),
+    ]);
+
+    const result = h.settle(0, {
+      maxIterations: 200,
+      hasConverged: (errors) =>
+        errors.every((e) => Math.abs(e as number) < 0.01),
+    });
+
+    expect(result.converged).toBe(true);
+  });
+
+  it('each iteration is a full CycleTrace with correct structure', () => {
+    const h = createPredictiveHierarchy([
+      createNumericLayer(1),
+      createNumericLayer(2),
+    ]);
+    const result = h.settle(0, { maxIterations: 3 });
+
+    for (const trace of result.iterations) {
+      expect(trace.actuals).toHaveLength(2);
+      expect(trace.predictions).toHaveLength(2);
+      expect(trace.errors).toHaveLength(2);
+      expect(trace.actuals[0]).toBe(0); // raw input preserved
+    }
+  });
+});
+
+describe('PredictiveLayer.state', () => {
+  it('exposes internal layer state when implemented', () => {
+    const layer = createStatefulLayer(7);
+    expect(layer.state?.()).toBe(7);
+  });
+
+  it('state updates after processing', () => {
+    const layer = createStatefulLayer(10);
+    const h = createPredictiveHierarchy([layer]);
+
+    const stateBefore = layer.state?.();
+    h.process(0);
+    const stateAfter = layer.state?.();
+
+    expect(stateAfter).not.toBe(stateBefore);
+  });
+
+  it('is optional — layers without state() still work', () => {
+    const layer = createNumericLayer(5);
+    expect(layer.state).toBeUndefined();
+
+    const h = createPredictiveHierarchy([layer]);
+    const result = h.process(0);
+    expect(typeof result).toBe('number');
+  });
+
+  it('state reflects convergence during settling', () => {
+    const layer = createStatefulLayer(10);
+    const h = createPredictiveHierarchy([layer]);
+
+    // Settle toward input=0 — bias should approach 0
+    h.settle(0, { maxIterations: 50 });
+
+    expect(Math.abs(layer.state!())).toBeLessThan(1);
   });
 });
