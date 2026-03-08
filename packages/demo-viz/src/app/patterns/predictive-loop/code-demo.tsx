@@ -1,28 +1,60 @@
 import { useState, useRef, useCallback } from 'react';
+import {
+  createPredictiveHierarchy,
+  type PredictiveLayer,
+  type CycleTrace,
+} from '@neuro-patterns/neuro-patterns';
 
 // ---------------------------------------------------------------------------
 // Code Demo: Numeric Sensor Fusion
 //
-// Three-layer PredictiveLayer<number> hierarchy that estimates temperature
-// from noisy readings. Each layer is a conjecture-machine at a different
-// level of abstraction, framed with Popperian commentary.
+// Uses the REAL createPredictiveHierarchy and PredictiveLayer<number> from
+// @neuro-patterns/neuro-patterns. Three concrete layers estimate temperature
+// from noisy readings, each as a conjecture-machine at a different level.
 // ---------------------------------------------------------------------------
 
 interface TraceEntry {
   cycle: number;
   reading: number;
-  layers: {
-    conjecture: number;
-    evidence: number;
-    error: number;
-    updatedConjecture: number;
-  }[];
-  output: number;
+  /** The raw CycleTrace from the library */
+  trace: CycleTrace<number>;
+  /** Post-update model values for display */
+  models: [number, number, number];
+}
+
+function createMicroLayer(initial: number): PredictiveLayer<number> & { model: number } {
+  let model = initial;
+  return {
+    get model() { return model; },
+    predict: () => model,
+    computeError: (prediction, actual) => actual - prediction,
+    update: (error) => { model += 0.3 * error; },
+  };
+}
+
+function createMesoLayer(initial: number): PredictiveLayer<number> & { model: number } {
+  let model = initial;
+  return {
+    get model() { return model; },
+    predict: () => model,
+    computeError: (prediction, actual) => actual - prediction,
+    update: (error) => { model += 0.1 * error; },
+  };
+}
+
+function createMacroLayer(initial: number): PredictiveLayer<number> & { model: number } {
+  let model = initial;
+  return {
+    get model() { return model; },
+    predict: () => model,
+    computeError: (prediction, actual) => actual - prediction,
+    update: (error) => { model += 0.02 * error; },
+  };
 }
 
 function runSensorDemo(
   noisySeed: number,
-): { traces: TraceEntry[]; readings: number[] } {
+): { entries: TraceEntry[]; readings: number[] } {
   // Seeded PRNG for reproducibility
   let seed = noisySeed;
   const rand = () => {
@@ -30,77 +62,37 @@ function runSensorDemo(
     return seed / 2147483647;
   };
 
-  // Ground truth: temperature follows a gentle sine wave (diurnal cycle)
   const groundTruth = (t: number) => 22 + 4 * Math.sin((t / 50) * Math.PI);
 
-  // Noisy sensor readings
   const readings: number[] = [];
   for (let t = 0; t < 40; t++) {
     readings.push(groundTruth(t) + (rand() - 0.5) * 8);
   }
 
-  // Three-layer hierarchy
-  let microModel = 20; // Layer 0: fast sensor conjecture
-  let mesoModel = 20; // Layer 1: smoothed trend conjecture
-  let macroModel = 22; // Layer 2: environmental model conjecture
+  // Create layers and wire them into the library's hierarchy
+  const micro = createMicroLayer(20);
+  const meso = createMesoLayer(20);
+  const macro = createMacroLayer(22);
 
-  const microLR = 0.3;
-  const mesoLR = 0.1;
-  const macroLR = 0.02;
+  const hierarchy = createPredictiveHierarchy<number>([micro, meso, macro]);
 
-  const traces: TraceEntry[] = [];
+  const entries: TraceEntry[] = [];
 
   for (let t = 0; t < readings.length; t++) {
     const reading = readings[t];
 
-    // -- Layer 0 (Micro): Conjectures next reading from local model --
-    const microConj = microModel;
-    const microErr = reading - microConj;
-    microModel += microLR * microErr;
+    // Run one full cycle through the REAL library hierarchy
+    const trace = hierarchy.processWithTrace(reading);
 
-    // -- Layer 1 (Meso): Conjectures smoothed trend from micro evidence --
-    const mesoConj = mesoModel;
-    const mesoErr = microModel - mesoConj;
-    mesoModel += mesoLR * mesoErr;
-
-    // -- Layer 2 (Macro): Conjectures environment from meso evidence --
-    const macroConj = macroModel;
-    const macroErr = mesoModel - macroConj;
-    macroModel += macroLR * macroErr;
-
-    // -- Top-down refinement: macro prediction constrains meso --
-    mesoModel = mesoModel * 0.9 + macroModel * 0.1;
-    // -- Meso prediction constrains micro --
-    microModel = microModel * 0.85 + mesoModel * 0.15;
-
-    traces.push({
+    entries.push({
       cycle: t + 1,
       reading,
-      layers: [
-        {
-          conjecture: microConj,
-          evidence: reading,
-          error: microErr,
-          updatedConjecture: microModel,
-        },
-        {
-          conjecture: mesoConj,
-          evidence: microModel,
-          error: mesoErr,
-          updatedConjecture: mesoModel,
-        },
-        {
-          conjecture: macroConj,
-          evidence: mesoModel,
-          error: macroErr,
-          updatedConjecture: macroModel,
-        },
-      ],
-      output: macroModel,
+      trace,
+      models: [micro.model, meso.model, macro.model],
     });
   }
 
-  return { traces, readings };
+  return { entries, readings };
 }
 
 // ---------------------------------------------------------------------------
@@ -109,7 +101,7 @@ function runSensorDemo(
 
 export function PredictiveLoopCodeDemo() {
   const [result, setResult] = useState<{
-    traces: TraceEntry[];
+    entries: TraceEntry[];
     readings: number[];
   } | null>(null);
   const [visibleCycles, setVisibleCycles] = useState(0);
@@ -120,13 +112,12 @@ export function PredictiveLoopCodeDemo() {
     setResult(res);
     setVisibleCycles(0);
 
-    // Animate traces appearing one by one
     let count = 0;
     if (intervalRef.current) clearInterval(intervalRef.current);
     intervalRef.current = window.setInterval(() => {
       count++;
       setVisibleCycles(count);
-      if (count >= res.traces.length) {
+      if (count >= res.entries.length) {
         if (intervalRef.current) clearInterval(intervalRef.current);
         intervalRef.current = null;
       }
@@ -158,7 +149,7 @@ export function PredictiveLoopCodeDemo() {
         <div className="bg-surface-raised border border-border-subtle rounded-md overflow-hidden">
           <div className="px-4 py-2 border-b border-border-subtle">
             <span className="text-xs text-text-muted font-mono">
-              CycleTrace output
+              CycleTrace output — from hierarchy.processWithTrace(reading)
             </span>
           </div>
 
@@ -166,7 +157,7 @@ export function PredictiveLoopCodeDemo() {
           <div className="px-4 pt-3">
             <MiniChart
               readings={result.readings}
-              traces={result.traces}
+              entries={result.entries}
               visibleCycles={visibleCycles}
             />
           </div>
@@ -191,7 +182,7 @@ export function PredictiveLoopCodeDemo() {
                 </tr>
               </thead>
               <tbody>
-                {result.traces.slice(0, visibleCycles).map((t) => (
+                {result.entries.slice(0, visibleCycles).map((t) => (
                   <tr
                     key={t.cycle}
                     className="border-t border-border-subtle/50"
@@ -203,28 +194,28 @@ export function PredictiveLoopCodeDemo() {
                       {t.reading.toFixed(1)}
                     </td>
                     <td className="text-right pr-2 text-axon-400">
-                      {t.layers[0].updatedConjecture.toFixed(1)}
+                      {t.models[0].toFixed(1)}
                       <span className="text-synapse-500/60 ml-1">
-                        ({t.layers[0].error > 0 ? '+' : ''}
-                        {t.layers[0].error.toFixed(1)})
+                        ({t.trace.errors[0] > 0 ? '+' : ''}
+                        {t.trace.errors[0].toFixed(1)})
                       </span>
                     </td>
                     <td className="text-right pr-2 text-neural-400">
-                      {t.layers[1].updatedConjecture.toFixed(1)}
+                      {t.models[1].toFixed(1)}
                       <span className="text-synapse-500/60 ml-1">
-                        ({t.layers[1].error > 0 ? '+' : ''}
-                        {t.layers[1].error.toFixed(1)})
+                        ({t.trace.errors[1] > 0 ? '+' : ''}
+                        {t.trace.errors[1].toFixed(1)})
                       </span>
                     </td>
                     <td className="text-right pr-2 text-synapse-400">
-                      {t.layers[2].updatedConjecture.toFixed(1)}
+                      {t.models[2].toFixed(1)}
                       <span className="text-synapse-500/60 ml-1">
-                        ({t.layers[2].error > 0 ? '+' : ''}
-                        {t.layers[2].error.toFixed(1)})
+                        ({t.trace.errors[2] > 0 ? '+' : ''}
+                        {t.trace.errors[2].toFixed(1)})
                       </span>
                     </td>
                     <td className="text-right text-text-primary">
-                      {t.output.toFixed(1)}
+                      {t.trace.output.toFixed(1)}
                     </td>
                   </tr>
                 ))}
@@ -243,18 +234,18 @@ export function PredictiveLoopCodeDemo() {
 
 function MiniChart({
   readings,
-  traces,
+  entries,
   visibleCycles,
 }: {
   readings: number[];
-  traces: TraceEntry[];
+  entries: TraceEntry[];
   visibleCycles: number;
 }) {
   const w = 600;
   const h = 120;
   const pad = 20;
 
-  const allVals = [...readings, ...traces.map((t) => t.output)];
+  const allVals = [...readings, ...entries.map((t) => t.trace.output)];
   const min = Math.min(...allVals) - 1;
   const max = Math.max(...allVals) + 1;
   const range = max - min || 1;
@@ -266,19 +257,19 @@ function MiniChart({
     .map((v, i) => `${i === 0 ? 'M' : 'L'}${toX(i)},${toY(v)}`)
     .join(' ');
 
-  const outputPath = traces
+  const outputPath = entries
     .slice(0, visibleCycles)
     .map(
       (t, i) =>
-        `${i === 0 ? 'M' : 'L'}${toX(i)},${toY(t.output)}`,
+        `${i === 0 ? 'M' : 'L'}${toX(i)},${toY(t.trace.output)}`,
     )
     .join(' ');
 
-  const microPath = traces
+  const microPath = entries
     .slice(0, visibleCycles)
     .map(
       (t, i) =>
-        `${i === 0 ? 'M' : 'L'}${toX(i)},${toY(t.layers[0].updatedConjecture)}`,
+        `${i === 0 ? 'M' : 'L'}${toX(i)},${toY(t.models[0])}`,
     )
     .join(' ');
 
@@ -289,7 +280,6 @@ function MiniChart({
         className="w-full max-w-[600px]"
         preserveAspectRatio="xMidYMid meet"
       >
-        {/* Grid lines */}
         {[0.25, 0.5, 0.75].map((f) => (
           <line
             key={f}
@@ -302,7 +292,6 @@ function MiniChart({
           />
         ))}
 
-        {/* Noisy readings (dots) */}
         <path
           d={readingPath}
           fill="none"
@@ -312,7 +301,6 @@ function MiniChart({
           opacity={0.5}
         />
 
-        {/* Micro layer (fast, jittery) */}
         {visibleCycles > 1 && (
           <path
             d={microPath}
@@ -323,7 +311,6 @@ function MiniChart({
           />
         )}
 
-        {/* Macro output (smooth) */}
         {visibleCycles > 1 && (
           <path
             d={outputPath}
@@ -333,7 +320,6 @@ function MiniChart({
           />
         )}
 
-        {/* Legend */}
         <text x={pad} y={12} fontSize="9" fill="var(--color-text-muted)">
           --- noisy readings
         </text>
@@ -354,7 +340,7 @@ function MiniChart({
 }
 
 // ---------------------------------------------------------------------------
-// Source code string
+// Source code string — shows the actual library API usage
 // ---------------------------------------------------------------------------
 
 const codeSource = `import { createPredictiveHierarchy, PredictiveLayer } from '@neuro-patterns/neuro-patterns';
@@ -395,6 +381,7 @@ function createMacroLayer(initial: number): PredictiveLayer<number> {
   };
 }
 
+// Wire layers into the library's createPredictiveHierarchy
 const hierarchy = createPredictiveHierarchy([
   createMicroLayer(20),   // Fast: tracks raw sensor noise
   createMesoLayer(20),    // Medium: smooths short-term fluctuations
@@ -406,10 +393,10 @@ const hierarchy = createPredictiveHierarchy([
 // against EVIDENCE and REVISES its theory. The hierarchy converges on
 // an EXPLANATION of the temperature, not just a running average.
 
-const readings = generateNoisyTemperature(22, /* noise */ 4, /* n */ 40);
 for (const reading of readings) {
   const trace = hierarchy.processWithTrace(reading);
-  // trace.predictions — each layer's conjecture
+  // trace.predictions — each layer's conjecture BEFORE seeing evidence
   // trace.errors      — each layer's refutation signal
+  // trace.actuals     — evidence arriving at each layer (bottom-up)
   // trace.output      — the hierarchy's best explanation
 }`;

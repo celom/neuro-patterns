@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import {
   createSimulation,
   SENTENCES,
@@ -172,6 +172,11 @@ export function PredictiveLoopVisualization() {
         onSurprise={handleSurprise}
         onReset={handleReset}
       />
+
+      {/* Source code panel */}
+      <Collapsible label="View Source — simulation engine">
+        <SourcePanel />
+      </Collapsible>
     </div>
   );
 }
@@ -412,6 +417,173 @@ interface ControlBarProps {
   onSurprise: () => void;
   onReset: () => void;
 }
+
+// ---------------------------------------------------------------------------
+// Collapsible
+// ---------------------------------------------------------------------------
+
+function Collapsible({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="border border-border-subtle rounded-md overflow-hidden">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="w-full flex items-center justify-between px-4 py-2.5 bg-surface-raised hover:bg-surface-overlay transition-colors text-left"
+      >
+        <span className="text-xs font-medium text-text-secondary">
+          {label}
+        </span>
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 12 12"
+          className={`text-text-muted transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+        >
+          <path
+            d="M3 4.5 L6 7.5 L9 4.5"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            fill="none"
+            strokeLinecap="round"
+          />
+        </svg>
+      </button>
+      {open && <div>{children}</div>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Source Panel — the simulation code that drives the visualization
+// ---------------------------------------------------------------------------
+
+function SourcePanel() {
+  return (
+    <div className="border-t border-border-subtle">
+      {/* Simulation engine — how layers implement the library interface */}
+      <div className="px-4 py-2 border-b border-border-subtle bg-surface-raised">
+        <span className="text-[10px] uppercase tracking-wider text-text-muted">
+          simulation.ts — layer implementations
+        </span>
+      </div>
+      <pre className="px-4 py-3 text-[11px] font-mono leading-relaxed overflow-x-auto text-text-secondary bg-surface max-h-[420px] overflow-y-auto">
+        <code>{SIMULATION_SOURCE}</code>
+      </pre>
+
+      {/* Visualization wiring — how the UI drives the simulation */}
+      <div className="px-4 py-2 border-t border-b border-border-subtle bg-surface-raised">
+        <span className="text-[10px] uppercase tracking-wider text-text-muted">
+          visualization.tsx — driving the simulation
+        </span>
+      </div>
+      <pre className="px-4 py-3 text-[11px] font-mono leading-relaxed overflow-x-auto text-text-secondary bg-surface max-h-[320px] overflow-y-auto">
+        <code>{VIZ_WIRING_SOURCE}</code>
+      </pre>
+    </div>
+  );
+}
+
+const SIMULATION_SOURCE = `import {
+  createPredictiveHierarchy,
+  type PredictiveLayer,
+  type PredictiveHierarchy,
+  type CycleTrace,
+} from '@neuro-patterns/neuro-patterns';
+
+type BeliefMatrix = number[][]; // [charPosition][charsetIndex]
+
+// ── Each layer implements the library's PredictiveLayer<BeliefMatrix> ────────
+
+function createBeliefLayer(lr: number, n: number): InstrumentedLayer {
+  const beliefs: BeliefMatrix = uniformBeliefs(n);
+
+  return {
+    predict(_context: BeliefMatrix): BeliefMatrix {
+      return beliefs;   // Conjecture: "here is what I believe each char is"
+    },
+    computeError(pred: BeliefMatrix, actual: BeliefMatrix): BeliefMatrix {
+      return pred.map((row, i) =>
+        row.map((p, c) => (actual[i]?.[c] ?? 0) - p)  // Refutation signal
+      );
+    },
+    update(error: BeliefMatrix): void {
+      for (let i = 0; i < beliefs.length; i++) {
+        for (let c = 0; c < beliefs[i].length; c++)
+          beliefs[i][c] += lr * (error[i]?.[c] ?? 0);  // Theory revision
+        normalize(beliefs[i]);
+      }
+    },
+    getBeliefs() { return beliefs; },    // Exposed for visualization
+    resize(n: number) { /* ... */ },     // Resize for surprise injection
+  };
+}
+
+// Word layer extends base with dictionary priors (top-down context)
+function createWordLayer(lr: number, n: number, getLetterBeliefs: () => BeliefMatrix) {
+  const base = createBeliefLayer(lr, n);
+  return {
+    ...base,
+    predict(context: BeliefMatrix): BeliefMatrix {
+      applyWordPriors(base.getBeliefs(), getLetterBeliefs());
+      return base.predict(context);
+    },
+  };
+}
+
+// ── Wire three layers into the library's hierarchy ───────────────────────────
+
+const featureLayer = createBeliefLayer(0.4, n);    // fast — raw glyphs
+const letterLayer  = createBeliefLayer(0.2, n);    // medium — letter identities
+const wordLayer    = createWordLayer(0.08, n,      // slow — word-level priors
+                       () => letterLayer.getBeliefs());
+
+const hierarchy: PredictiveHierarchy<BeliefMatrix> =
+  createPredictiveHierarchy([featureLayer, letterLayer, wordLayer]);
+
+// Each step calls hierarchy.processWithTrace(inputFeatures) which runs:
+//   1. Bottom-up: collect actuals from input through each layer
+//   2. Top-down: predict → computeError → update at each layer
+const trace: CycleTrace<BeliefMatrix> = hierarchy.processWithTrace(inputFeatures);`;
+
+const VIZ_WIRING_SOURCE = `import {
+  createSimulation, SENTENCES,
+  type Simulation, type CycleSnapshot,
+} from './simulation';
+
+// createSimulation() wraps the layers + hierarchy shown above.
+const sim: Simulation = createSimulation({
+  sentence: SENTENCES.primary,     // "THE BRAIN PREDICTS"
+  noiseLevel: 0.45,                // 45% of characters degraded
+});
+
+// sim.degradedText → "7#E BR@!N PR3D!CT$"  (the noisy input)
+// sim.hierarchy    → PredictiveHierarchy<BeliefMatrix> from the library
+
+// step() calls hierarchy.processWithTrace() + top-down refinement
+const snap: CycleSnapshot = sim.step();
+
+// snap.layers[0..2]  — per-layer { conjecture, evidence, error, hardness }
+// snap.resolvedText   — word layer's best guess as a string
+// snap.errorHistory   — per-layer error over all cycles (for sparklines)
+// snap.libraryTrace   — the raw CycleTrace from processWithTrace()
+
+// Reset with different noise:
+sim.reset({ noiseLevel: 0.7 });
+
+// Inject surprise — swap sentence, keep layer beliefs, watch error spike:
+sim.injectSurprise(SENTENCES.surprise2);  // "ERRORS DRIVE LEARNING"
+const spiked = sim.step();                // errors spike, then re-converge`;
+
+// ---------------------------------------------------------------------------
+// Control Bar
+// ---------------------------------------------------------------------------
 
 function ControlBar({
   cycle,

@@ -1,24 +1,33 @@
 /**
  * Predictive Loop Simulation Engine
  *
- * Drives the text-disambiguation visualization. Three layers resolve
- * degraded text through iterated conjecture-and-refutation:
+ * Built on top of the real `createPredictiveHierarchy` and `PredictiveLayer`
+ * from @neuro-patterns/neuro-patterns. Three concrete PredictiveLayer<BeliefMatrix>
+ * implementations resolve degraded text through iterated conjecture-and-refutation:
  *
  *   Layer 0 (Features)  — conjectures glyph features from pixel evidence
  *   Layer 1 (Letters)   — conjectures letter identities from feature evidence
  *   Layer 2 (Words)     — conjectures words from letter evidence + context
- *
- * Each cycle: bottom-up actuals → top-down conjectures → error → update.
  */
+
+import {
+  createPredictiveHierarchy,
+  type PredictiveLayer,
+  type PredictiveHierarchy,
+  type CycleTrace,
+} from '@neuro-patterns/neuro-patterns';
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
+/** Belief matrix: [charPosition][charsetIndex] — probability per char per position */
+export type BeliefMatrix = number[][];
+
 export interface LayerState {
-  /** What the layer currently conjectures. */
+  /** What the layer currently conjectures (argmax per position). */
   conjecture: number[];
-  /** The evidence arriving from below. */
+  /** The evidence arriving from below (argmax per position). */
   evidence: number[];
   /** Mismatch between conjecture and evidence (the refutation signal). */
   error: number[];
@@ -35,6 +44,8 @@ export interface CycleSnapshot {
   resolvedText: string;
   /** Per-layer total error history up to this cycle. */
   errorHistory: [number[], number[], number[]];
+  /** The raw CycleTrace from the library (for the source panel). */
+  libraryTrace: CycleTrace<BeliefMatrix> | null;
 }
 
 export interface SimulationConfig {
@@ -65,7 +76,6 @@ function charToFeatures(c: string): number[] {
   const idx = charToIndex(c);
   const features = new Array(CHARSET.length).fill(0);
   features[idx] = 1.0;
-  // Add slight activation to visually similar characters
   const similar = getSimilarChars(idx);
   for (const s of similar) {
     features[s] = 0.15;
@@ -73,7 +83,6 @@ function charToFeatures(c: string): number[] {
   return features;
 }
 
-/** Get indices of characters that look similar (for realistic ambiguity). */
 function getSimilarChars(idx: number): number[] {
   const similars: Record<number, number[]> = {
     [ci('B')]: [ci('8'), ci('R'), ci('D')],
@@ -114,7 +123,6 @@ const SUBSTITUTION_MAP: Record<string, string[]> = {
   Z: ['2', 'Z'],
 };
 
-/** Degrade a clean sentence into a noisy version. */
 export function degradeText(
   sentence: string,
   noiseLevel: number,
@@ -135,8 +143,7 @@ export function degradeText(
           rng = mulberry32(Math.floor(rng() * 1e9));
           return subs[pick];
         }
-        // Random substitution for chars without a map
-        const ri = Math.floor(rng() * 10) + 27; // pick a digit/symbol
+        const ri = Math.floor(rng() * 10) + 27;
         rng = mulberry32(Math.floor(rng() * 1e9));
         return CHARSET[Math.min(ri, CHARSET.length - 1)];
       }
@@ -145,7 +152,6 @@ export function degradeText(
     .join('');
 }
 
-// Simple seeded PRNG
 function mulberry32(seed: number): () => number {
   return () => {
     seed |= 0;
@@ -157,62 +163,20 @@ function mulberry32(seed: number): () => number {
 }
 
 // ---------------------------------------------------------------------------
-// Word-level context (simple bigram priors for disambiguation)
+// Word-level context (simple dictionary priors for disambiguation)
 // ---------------------------------------------------------------------------
 
 const COMMON_WORDS = new Set([
-  'THE',
-  'BRAIN',
-  'PREDICTS',
-  'ITSELF',
-  'WHAT',
-  'YOU',
-  'SEE',
-  'IS',
-  'NOT',
-  'REAL',
-  'YOUR',
-  'MODEL',
-  'OF',
-  'WORLD',
-  'A',
-  'EVERY',
-  'PERCEPTION',
-  'HALLUCINATION',
-  'THAT',
-  'HAPPENS',
-  'TO',
-  'BE',
-  'RIGHT',
-  'BANK',
-  'STEEP',
-  'RIVER',
-  'RUNS',
-  'DEEP',
-  'INTO',
-  'NIGHT',
-  'ERRORS',
-  'DRIVE',
-  'LEARNING',
-  'EACH',
-  'LAYER',
-  'CONJECTURES',
-  'AND',
-  'TESTS',
-  'SIGNAL',
-  'NOISE',
-  'FROM',
-  'ABOVE',
-  'BELOW',
-  'PREDICTIONS',
-  'FLOW',
-  'DOWN',
+  'THE', 'BRAIN', 'PREDICTS', 'ITSELF', 'WHAT', 'YOU', 'SEE', 'IS',
+  'NOT', 'REAL', 'YOUR', 'MODEL', 'OF', 'WORLD', 'A', 'EVERY',
+  'PERCEPTION', 'HALLUCINATION', 'THAT', 'HAPPENS', 'TO', 'BE', 'RIGHT',
+  'BANK', 'STEEP', 'RIVER', 'RUNS', 'DEEP', 'INTO', 'NIGHT', 'ERRORS',
+  'DRIVE', 'LEARNING', 'EACH', 'LAYER', 'CONJECTURES', 'AND', 'TESTS',
+  'SIGNAL', 'NOISE', 'FROM', 'ABOVE', 'BELOW', 'PREDICTIONS', 'FLOW', 'DOWN',
 ]);
 
-/** Score how likely a word candidate is (simple dictionary + edit distance). */
 function wordScore(candidate: string): number {
   if (COMMON_WORDS.has(candidate)) return 1.0;
-  // Check edit distance 1
   for (const word of COMMON_WORDS) {
     if (editDistance1(candidate, word)) return 0.6;
   }
@@ -231,32 +195,138 @@ function editDistance1(a: string, b: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Simulation State
+// Concrete PredictiveLayer implementations using the library interface
+// ---------------------------------------------------------------------------
+
+/** Internal state exposed for visualization instrumentation. */
+interface InstrumentedLayer extends PredictiveLayer<BeliefMatrix> {
+  /** Direct access to the layer's current beliefs for visualization. */
+  getBeliefs(): BeliefMatrix;
+  /** Resize beliefs to match a new sentence length. */
+  resize(n: number): void;
+}
+
+function createBeliefLayer(lr: number, numPositions: number): InstrumentedLayer {
+  const beliefs: BeliefMatrix = uniformBeliefs(numPositions);
+
+  return {
+    predict(_context: BeliefMatrix): BeliefMatrix {
+      // The layer's prediction IS its current beliefs —
+      // "here is what I conjecture the input looks like"
+      return beliefs;
+    },
+
+    computeError(prediction: BeliefMatrix, actual: BeliefMatrix): BeliefMatrix {
+      // Error = element-wise difference between actual evidence and our conjecture.
+      // Positive error means actual > prediction (evidence exceeds expectation).
+      return prediction.map((predRow, i) => {
+        const actRow = actual[i];
+        if (!actRow) return predRow.map(() => 0);
+        return predRow.map((p, c) => (actRow[c] ?? 0) - p);
+      });
+    },
+
+    update(error: BeliefMatrix): void {
+      // Revise beliefs proportional to error, gated by learning rate.
+      // This is the conjecture-revision step.
+      for (let i = 0; i < beliefs.length; i++) {
+        const errRow = error[i];
+        if (!errRow) continue;
+        for (let c = 0; c < CHARSET.length; c++) {
+          beliefs[i][c] += lr * (errRow[c] ?? 0);
+        }
+        normalize(beliefs[i]);
+      }
+    },
+
+    getBeliefs() {
+      return beliefs;
+    },
+
+    resize(n: number) {
+      const uniform = () => new Array(CHARSET.length).fill(1 / CHARSET.length);
+      while (beliefs.length < n) beliefs.push(uniform());
+      beliefs.length = n;
+    },
+  };
+}
+
+/**
+ * Word-level layer that extends the base belief layer with dictionary priors.
+ * Before each prediction, it biases its beliefs toward known words using
+ * the letter layer's current output as context.
+ */
+function createWordLayer(
+  lr: number,
+  numPositions: number,
+  getLetterBeliefs: () => BeliefMatrix,
+): InstrumentedLayer {
+  const base = createBeliefLayer(lr, numPositions);
+
+  return {
+    ...base,
+
+    predict(context: BeliefMatrix): BeliefMatrix {
+      // Apply word-level priors before predicting
+      applyWordPriors(base.getBeliefs(), getLetterBeliefs());
+      return base.predict(context);
+    },
+  };
+}
+
+function applyWordPriors(beliefs: BeliefMatrix, letterBeliefs: BeliefMatrix) {
+  const currentLetters = letterBeliefs.map((b) => indexToChar(argmax(b)));
+  const text = currentLetters.join('');
+  const words = text.split(' ');
+  let pos = 0;
+
+  for (const word of words) {
+    let bestWord = word;
+    let bestScore = wordScore(word);
+
+    for (const known of COMMON_WORDS) {
+      if (known.length === word.length) {
+        const score = wordScore(known);
+        let matches = 0;
+        for (let i = 0; i < word.length; i++) {
+          if (word[i] === known[i]) matches++;
+        }
+        const combined = score * 0.6 + (matches / word.length) * 0.4;
+        if (combined > bestScore) {
+          bestScore = combined;
+          bestWord = known;
+        }
+      }
+    }
+
+    if (bestScore > 0.5) {
+      for (let i = 0; i < word.length; i++) {
+        const globalPos = pos + i;
+        if (globalPos < beliefs.length) {
+          beliefs[globalPos][charToIndex(bestWord[i])] += 0.3;
+          normalize(beliefs[globalPos]);
+        }
+      }
+    }
+
+    pos += word.length + 1;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Simulation — wraps createPredictiveHierarchy from the library
 // ---------------------------------------------------------------------------
 
 export interface Simulation {
   config: SimulationConfig;
-  /** The degraded input text. */
   degradedText: string;
-  /** Current cycle number. */
   cycle: number;
-  /** Current snapshot of all three layers. */
   snapshot: CycleSnapshot;
-  /** Process one cycle. Returns the new snapshot. */
+  /** The library hierarchy — exposed so the source panel can reference it. */
+  hierarchy: PredictiveHierarchy<BeliefMatrix>;
   step(): CycleSnapshot;
-  /** Reset to initial state with optional new config. */
   reset(config?: Partial<SimulationConfig>): void;
-  /** Inject a surprise: swap the target sentence mid-stream. */
   injectSurprise(newSentence: string): void;
-}
-
-interface InternalLayerModel {
-  /** Per-character position: probability distribution over CHARSET. */
-  beliefs: number[][];
-  /** Learning rate for this layer. */
-  lr: number;
-  /** Accumulated confidence per position. */
-  confidence: number[];
 }
 
 export function createSimulation(initialConfig: SimulationConfig): Simulation {
@@ -265,21 +335,18 @@ export function createSimulation(initialConfig: SimulationConfig): Simulation {
   let cycle = 0;
   let errorHistory: [number[], number[], number[]] = [[], [], []];
 
-  // Three layers with different learning rates
-  function makeLayer(numChars: number, lr: number): InternalLayerModel {
-    const uniform = () =>
-      new Array(CHARSET.length).fill(1 / CHARSET.length);
-    return {
-      beliefs: Array.from({ length: numChars }, uniform),
-      lr,
-      confidence: new Array(numChars).fill(0),
-    };
-  }
-
+  // Create three concrete PredictiveLayer<BeliefMatrix> instances
   const initLen = initialConfig.sentence.length;
-  let featureLayer = makeLayer(initLen, 0.4);
-  let letterLayer = makeLayer(initLen, 0.2);
-  let wordLayer = makeLayer(initLen, 0.08);
+  let featureLayer = createBeliefLayer(0.4, initLen);
+  let letterLayer = createBeliefLayer(0.2, initLen);
+  let wordLayer = createWordLayer(0.08, initLen, () => letterLayer.getBeliefs());
+
+  // Wire them into the library's createPredictiveHierarchy
+  let hierarchy = createPredictiveHierarchy<BeliefMatrix>([
+    featureLayer,
+    letterLayer,
+    wordLayer,
+  ]);
 
   function reset(newConfig?: Partial<SimulationConfig>) {
     if (newConfig) config = { ...config, ...newConfig };
@@ -287,43 +354,15 @@ export function createSimulation(initialConfig: SimulationConfig): Simulation {
     degraded = degradeText(clean, config.noiseLevel, Date.now() % 1e6);
     cycle = 0;
     errorHistory = [[], [], []];
-    featureLayer = makeLayer(clean.length, 0.4);
-    letterLayer = makeLayer(clean.length, 0.2);
-    wordLayer = makeLayer(clean.length, 0.08);
-  }
 
-  function buildLayerState(
-    model: InternalLayerModel,
-    evidenceBeliefs: number[][],
-  ): LayerState {
-    const n = model.beliefs.length;
-    const conjecture = new Array(n);
-    const evidence = new Array(n);
-    const error = new Array(n);
-    const hardness = new Array(n);
-
-    let totalError = 0;
-
-    for (let i = 0; i < n; i++) {
-      // Conjecture = argmax of belief
-      conjecture[i] = argmax(model.beliefs[i]);
-      // Evidence = argmax of evidence beliefs
-      evidence[i] = argmax(evidenceBeliefs[i]);
-      // Error = 1 - belief at the evidence position
-      const evidIdx = evidence[i];
-      error[i] = 1 - model.beliefs[i][evidIdx];
-      totalError += Math.abs(error[i]);
-      // Hardness = max belief (high = concentrated = hard to vary)
-      hardness[i] = Math.max(...model.beliefs[i]);
-    }
-
-    return {
-      conjecture,
-      evidence,
-      error,
-      hardness,
-      totalError: totalError / n,
-    };
+    featureLayer = createBeliefLayer(0.4, clean.length);
+    letterLayer = createBeliefLayer(0.2, clean.length);
+    wordLayer = createWordLayer(0.08, clean.length, () => letterLayer.getBeliefs());
+    hierarchy = createPredictiveHierarchy<BeliefMatrix>([
+      featureLayer,
+      letterLayer,
+      wordLayer,
+    ]);
   }
 
   function step(): CycleSnapshot {
@@ -331,62 +370,55 @@ export function createSimulation(initialConfig: SimulationConfig): Simulation {
     const clean = config.sentence.toUpperCase();
     const n = clean.length;
 
-    // Phase 1: Bottom-up — compute feature evidence from degraded input
-    const inputFeatures: number[][] = [];
+    // Convert degraded text to feature vectors — this is the raw input
+    const inputFeatures: BeliefMatrix = [];
     for (let i = 0; i < n; i++) {
       const c = i < degraded.length ? degraded[i] : ' ';
       inputFeatures.push(charToFeatures(c));
     }
 
-    // Phase 2: Feature layer conjectures, compared against raw input
-    updateLayer(featureLayer, inputFeatures);
+    // Run one full cycle through the library hierarchy.
+    // This calls predict → computeError → update on each layer
+    // in the standard bottom-up-then-top-down sweep.
+    const trace = hierarchy.processWithTrace(inputFeatures);
 
-    // Phase 3: Letter layer conjectures, using feature layer as evidence
-    // Letter layer also gets a hint from its own priors
-    updateLayer(letterLayer, featureLayer.beliefs);
+    // Additional top-down refinement pass:
+    // Higher layers' beliefs constrain lower layers (the hallmark of
+    // predictive coding — top-down expectations shape bottom-up processing).
+    const wordBeliefs = wordLayer.getBeliefs();
+    const letterBeliefs = letterLayer.getBeliefs();
+    const featureBeliefs = featureLayer.getBeliefs();
 
-    // Phase 4: Word layer conjectures, using letter layer + word context
-    // First, apply word-level context priors to word layer beliefs
-    applyWordContext(wordLayer, letterLayer, clean);
-    updateLayer(wordLayer, letterLayer.beliefs);
-
-    // Phase 5: Top-down — word layer predictions refine letter layer
     for (let i = 0; i < n; i++) {
-      const wordInfluence = 0.15;
+      // Word → Letter influence
       for (let c = 0; c < CHARSET.length; c++) {
-        letterLayer.beliefs[i][c] =
-          letterLayer.beliefs[i][c] * (1 - wordInfluence) +
-          wordLayer.beliefs[i][c] * wordInfluence;
+        letterBeliefs[i][c] =
+          letterBeliefs[i][c] * 0.85 + (wordBeliefs[i]?.[c] ?? 0) * 0.15;
       }
-      normalize(letterLayer.beliefs[i]);
+      normalize(letterBeliefs[i]);
+
+      // Letter → Feature influence
+      for (let c = 0; c < CHARSET.length; c++) {
+        featureBeliefs[i][c] =
+          featureBeliefs[i][c] * 0.9 + letterBeliefs[i][c] * 0.1;
+      }
+      normalize(featureBeliefs[i]);
     }
 
-    // Phase 6: Letter predictions refine feature layer
-    for (let i = 0; i < n; i++) {
-      const letterInfluence = 0.1;
-      for (let c = 0; c < CHARSET.length; c++) {
-        featureLayer.beliefs[i][c] =
-          featureLayer.beliefs[i][c] * (1 - letterInfluence) +
-          letterLayer.beliefs[i][c] * letterInfluence;
-      }
-      normalize(featureLayer.beliefs[i]);
-    }
-
-    // Build layer states
-    const featureState = buildLayerState(featureLayer, inputFeatures);
-    const letterState = buildLayerState(letterLayer, featureLayer.beliefs);
-    const wordState = buildLayerState(wordLayer, letterLayer.beliefs);
+    // Build visualization-specific layer states from the instrumented layers
+    const featureState = buildLayerState(featureBeliefs, inputFeatures);
+    const letterState = buildLayerState(letterBeliefs, featureBeliefs);
+    const wordState = buildLayerState(wordBeliefs, letterBeliefs);
 
     errorHistory[0].push(featureState.totalError);
     errorHistory[1].push(letterState.totalError);
     errorHistory[2].push(wordState.totalError);
 
-    // Resolved text = word layer's best guess
     const resolvedText = wordState.conjecture
       .map((idx) => indexToChar(idx))
       .join('');
 
-    const snapshot: CycleSnapshot = {
+    return {
       cycle,
       layers: [featureState, letterState, wordState],
       resolvedText,
@@ -395,141 +427,43 @@ export function createSimulation(initialConfig: SimulationConfig): Simulation {
         [...errorHistory[1]],
         [...errorHistory[2]],
       ],
+      libraryTrace: trace,
     };
-
-    return snapshot;
-  }
-
-  function updateLayer(
-    model: InternalLayerModel,
-    evidence: number[][],
-  ) {
-    const n = model.beliefs.length;
-    for (let i = 0; i < n; i++) {
-      for (let c = 0; c < CHARSET.length; c++) {
-        // Bayesian-ish update: blend beliefs toward evidence
-        model.beliefs[i][c] =
-          model.beliefs[i][c] * (1 - model.lr) +
-          evidence[i][c] * model.lr;
-      }
-      normalize(model.beliefs[i]);
-      // Update confidence (exponential moving average of max belief)
-      model.confidence[i] =
-        model.confidence[i] * 0.8 + Math.max(...model.beliefs[i]) * 0.2;
-    }
-  }
-
-  function applyWordContext(
-    wLayer: InternalLayerModel,
-    lLayer: InternalLayerModel,
-    _clean: string,
-  ) {
-    // Extract current best-guess letters from letter layer
-    const currentLetters = lLayer.beliefs.map((b) =>
-      indexToChar(argmax(b)),
-    );
-
-    // Split into words by spaces and apply word priors
-    const text = currentLetters.join('');
-    const words = text.split(' ');
-    let pos = 0;
-
-    for (const word of words) {
-      // Find best matching known word
-      let bestWord = word;
-      let bestScore = wordScore(word);
-
-      for (const known of COMMON_WORDS) {
-        if (known.length === word.length) {
-          const score = wordScore(known);
-          // Check how many letters already match
-          let matches = 0;
-          for (let i = 0; i < word.length; i++) {
-            if (word[i] === known[i]) matches++;
-          }
-          const matchRatio = matches / word.length;
-          const combined = score * 0.6 + matchRatio * 0.4;
-          if (combined > bestScore) {
-            bestScore = combined;
-            bestWord = known;
-          }
-        }
-      }
-
-      // If we found a good word match, bias the word layer toward it
-      if (bestScore > 0.5) {
-        for (let i = 0; i < word.length; i++) {
-          const globalPos = pos + i;
-          if (globalPos < wLayer.beliefs.length) {
-            const targetIdx = charToIndex(bestWord[i]);
-            // Gentle bias toward the word-level conjecture
-            wLayer.beliefs[globalPos][targetIdx] += 0.3;
-            normalize(wLayer.beliefs[globalPos]);
-          }
-        }
-      }
-
-      pos += word.length + 1; // +1 for the space
-    }
   }
 
   function injectSurprise(newSentence: string) {
     config.sentence = newSentence;
     const clean = newSentence.toUpperCase();
     degraded = degradeText(clean, config.noiseLevel, Date.now() % 1e6);
-
-    // Keep existing layer models but resize if needed
-    const n = clean.length;
-    resizeLayer(featureLayer, n);
-    resizeLayer(letterLayer, n);
-    resizeLayer(wordLayer, n);
-    // Don't reset error history — the spike is the point
-  }
-
-  function resizeLayer(model: InternalLayerModel, n: number) {
-    const uniform = () =>
-      new Array(CHARSET.length).fill(1 / CHARSET.length);
-    while (model.beliefs.length < n) {
-      model.beliefs.push(uniform());
-      model.confidence.push(0);
-    }
-    model.beliefs.length = n;
-    model.confidence.length = n;
+    featureLayer.resize(clean.length);
+    letterLayer.resize(clean.length);
+    wordLayer.resize(clean.length);
   }
 
   function buildInitialSnapshot(): CycleSnapshot {
-    const uniformEvidence = Array.from(
-      { length: config.sentence.length },
-      () => new Array(CHARSET.length).fill(1 / CHARSET.length),
-    );
+    const uniformEvidence = uniformBeliefs(config.sentence.length);
     return {
       cycle: 0,
       layers: [
-        buildLayerState(featureLayer, uniformEvidence),
-        buildLayerState(letterLayer, uniformEvidence),
-        buildLayerState(wordLayer, uniformEvidence),
+        buildLayerState(featureLayer.getBeliefs(), uniformEvidence),
+        buildLayerState(letterLayer.getBeliefs(), uniformEvidence),
+        buildLayerState(wordLayer.getBeliefs(), uniformEvidence),
       ],
       resolvedText: degraded,
       errorHistory: [[], [], []],
+      libraryTrace: null,
     };
   }
 
   // Initialize
   reset();
 
-  const initialSnapshot = buildInitialSnapshot();
-
   return {
-    get config() {
-      return config;
-    },
-    get degradedText() {
-      return degraded;
-    },
-    get cycle() {
-      return cycle;
-    },
-    snapshot: initialSnapshot,
+    get config() { return config; },
+    get degradedText() { return degraded; },
+    get cycle() { return cycle; },
+    get hierarchy() { return hierarchy; },
+    snapshot: buildInitialSnapshot(),
     step() {
       const s = step();
       this.snapshot = s;
@@ -546,6 +480,35 @@ export function createSimulation(initialConfig: SimulationConfig): Simulation {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+function buildLayerState(
+  beliefs: BeliefMatrix,
+  evidenceBeliefs: BeliefMatrix,
+): LayerState {
+  const n = beliefs.length;
+  const conjecture = new Array(n);
+  const evidence = new Array(n);
+  const error = new Array(n);
+  const hardness = new Array(n);
+  let totalError = 0;
+
+  for (let i = 0; i < n; i++) {
+    conjecture[i] = argmax(beliefs[i]);
+    evidence[i] = argmax(evidenceBeliefs[i]);
+    const evidIdx = evidence[i];
+    error[i] = 1 - beliefs[i][evidIdx];
+    totalError += Math.abs(error[i]);
+    hardness[i] = Math.max(...beliefs[i]);
+  }
+
+  return { conjecture, evidence, error, hardness, totalError: totalError / n };
+}
+
+function uniformBeliefs(n: number): BeliefMatrix {
+  return Array.from({ length: n }, () =>
+    new Array(CHARSET.length).fill(1 / CHARSET.length),
+  );
+}
 
 function argmax(arr: number[]): number {
   let maxIdx = 0;
@@ -571,7 +534,7 @@ function normalize(arr: number[]) {
 }
 
 // ---------------------------------------------------------------------------
-// Preset sentences for the visualization
+// Preset sentences
 // ---------------------------------------------------------------------------
 
 export const SENTENCES = {
