@@ -1,7 +1,8 @@
 {
-  "name": "@neuro-patterns/neuro-patterns",
+  "name": "@celom/neuro-patterns",
   "version": "0.0.1",
-  "private": true,
+  "description": "Neuroscience-inspired design patterns for composable cognitive architectures",
+  "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -9,11 +10,34 @@
   "exports": {
     "./package.json": "./package.json",
     ".": {
-      "@neuro-patterns/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     }
   },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "keywords": [
+    "neuroscience",
+    "design-patterns",
+    "cognitive-architecture",
+    "predictive-coding",
+    "global-workspace",
+    "pandemonium",
+    "composable",
+    "typescript"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/celom/neuro-patterns.git",
+    "directory": "packages/neuro-patterns"
+  },
+  "bugs": {
+    "url": "https://github.com/celom/neuro-patterns/issues"
+  },
+  "homepage": "https://github.com/celom/neuro-patterns#readme",
   "dependencies": {}
 }
