@@ -538,9 +538,13 @@ export function createMicroAdapter(config: MicroAdapterConfig): MicroAdapter {
       errorThreshold * (regimeMultiplier[regime] ?? 1.0);
 
     if (!position && absError > effectiveThreshold) {
-      // Mean-reversion: fade the deviation — price above EMA → short, below → long
-      const direction: 'long' | 'short' =
-        signedError > 0 ? 'short' : 'long';
+      // Regime-aware direction:
+      // Range-bound/volatile → mean-reversion (fade the deviation)
+      // Trending → momentum (follow the deviation)
+      const isTrending = regime === 'trending-up' || regime === 'trending-down';
+      const direction: 'long' | 'short' = isTrending
+        ? (signedError > 0 ? 'long' : 'short')
+        : (signedError > 0 ? 'short' : 'long');
       position = {
         direction,
         entryPrice: price,
