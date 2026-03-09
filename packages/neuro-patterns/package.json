@@ -40,5 +40,8 @@
     "url": "https://github.com/celom/neuro-patterns/issues"
   },
   "homepage": "https://github.com/celom/neuro-patterns#readme",
+  "publishConfig": {
+    "access": "public"
+  },
   "dependencies": {}
 }
