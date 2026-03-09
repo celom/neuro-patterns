@@ -108,7 +108,7 @@ export function App() {
   const {
     history, running, latest, step, start, stop, reset,
     speedIdx, setSpeedIdx, mode, switchMode, apiKey, setApiKey, feedStatus, feedError,
-    events,
+    events, saveSession, loadSession, clearSavedSession, hasSavedSession,
   } = useForexEngine();
 
   const [showKeyInput, setShowKeyInput] = useState(false);
@@ -171,6 +171,14 @@ export function App() {
               {running ? 'Pause' : mode === 'live' ? 'Connect' : 'Start'}
             </Btn>
             <Btn onClick={reset} variant="ghost">Reset</Btn>
+
+            <div className="w-px h-5 bg-zinc-800 mx-1" />
+
+            <Btn onClick={saveSession} disabled={running || !latest} variant="ghost">Save</Btn>
+            <Btn onClick={loadSession} disabled={running || !hasSavedSession} variant="ghost">Load</Btn>
+            {hasSavedSession && (
+              <Btn onClick={clearSavedSession} disabled={running} variant="ghost">Clear</Btn>
+            )}
           </div>
         </div>
 
@@ -230,6 +238,14 @@ export function App() {
               Press <kbd className="px-1.5 py-0.5 text-[10px] bg-zinc-900 border border-zinc-800 rounded text-zinc-300">Start</kbd> or{' '}
               <kbd className="px-1.5 py-0.5 text-[10px] bg-zinc-900 border border-zinc-800 rounded text-zinc-300">Step</kbd> to begin
             </p>
+            {hasSavedSession && (
+              <button
+                onClick={loadSession}
+                className="mt-4 text-xs text-zinc-500 hover:text-zinc-300 underline underline-offset-2 transition-colors"
+              >
+                Restore previous session (dial tuning + trade history)
+              </button>
+            )}
           </div>
         )}
       </main>

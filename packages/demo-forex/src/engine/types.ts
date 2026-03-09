@@ -106,3 +106,29 @@ export interface EngineSnapshot {
   lastTrade: TradeRecord | null;
   observerMetrics: ObserverMetrics | null;
 }
+
+// ---------------------------------------------------------------------------
+// Session Persistence
+// ---------------------------------------------------------------------------
+
+export interface SessionData {
+  version: 1;
+  savedAt: string;
+  /** Dial tonic levels — the meta-learned tuning */
+  dialTonics: DialLevels;
+  /** Tuned parameters driven by dial gain functions */
+  tunedParams: {
+    fastAlpha: number;
+    slowAlpha: number;
+    closeMultiplier: number;
+    pandemoniumTemp: number;
+    errorThreshold: number;
+  };
+  /** Trade outcome history for observer continuity */
+  tradeResults: boolean[];
+  /** Cumulative stats */
+  totalPnlPips: number;
+  tradeCount: number;
+  /** Event log */
+  events: DiagnosticEvent[];
+}

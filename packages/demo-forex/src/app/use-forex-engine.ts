@@ -8,10 +8,11 @@ import {
   createFinnhubFeed,
   type FeedStatus,
 } from '../engine/finnhub-feed';
-import type { EngineSnapshot, DiagnosticEvent } from '../engine/types';
+import type { EngineSnapshot, DiagnosticEvent, SessionData } from '../engine/types';
 
 const MAX_HISTORY = 300;
 const MAX_EVENTS = 500;
+const STORAGE_KEY = 'neuro-forex-session';
 
 const SPEEDS = [
   { label: '0.5x', ms: 120 },
@@ -165,6 +166,45 @@ export function useForexEngine() {
 
   const latest = history.length > 0 ? history[history.length - 1] : null;
 
+  // --- Session persistence ---
+  const [hasSavedSession, setHasSavedSession] = useState(
+    () => localStorage.getItem(STORAGE_KEY) !== null
+  );
+
+  const saveSession = useCallback(() => {
+    const data = engineRef.current.exportSession();
+    // Attach events from React state (engine doesn't track them)
+    data.events = events.slice(-MAX_EVENTS);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    setHasSavedSession(true);
+  }, [events]);
+
+  const loadSession = useCallback(() => {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    try {
+      const data: SessionData = JSON.parse(raw);
+      if (data.version !== 1) return;
+
+      // Create fresh engine and restore learned state
+      setRunning(false);
+      engineRef.current = initEngine();
+      engineRef.current.importSession(data);
+
+      // Restore events
+      setEvents(data.events ?? []);
+      // Clear price history — EMAs will re-warm from fresh ticks
+      setHistory([]);
+    } catch {
+      // Corrupted data — ignore
+    }
+  }, [initEngine]);
+
+  const clearSavedSession = useCallback(() => {
+    localStorage.removeItem(STORAGE_KEY);
+    setHasSavedSession(false);
+  }, []);
+
   return {
     history,
     running,
@@ -182,5 +222,9 @@ export function useForexEngine() {
     feedStatus,
     feedError,
     events,
+    saveSession,
+    loadSession,
+    clearSavedSession,
+    hasSavedSession,
   };
 }
