@@ -1,0 +1,165 @@
+import { useState, useCallback, useRef, useEffect } from 'react';
+import { createTickSimulator } from '../engine/tick-simulator';
+import {
+  createMicroAdapter,
+  DEFAULT_CONFIG,
+} from '../engine/micro-adapter';
+import {
+  createFinnhubFeed,
+  type FeedStatus,
+} from '../engine/finnhub-feed';
+import type { EngineSnapshot } from '../engine/types';
+
+const MAX_HISTORY = 300;
+
+const SPEEDS = [
+  { label: '0.5x', ms: 120 },
+  { label: '1x', ms: 60 },
+  { label: '2x', ms: 30 },
+  { label: '5x', ms: 12 },
+] as const;
+
+export type SpeedOption = (typeof SPEEDS)[number];
+export type FeedMode = 'simulated' | 'live';
+
+export { SPEEDS };
+
+const FINNHUB_SYMBOL = 'OANDA:EUR_USD';
+
+export function useForexEngine() {
+  const [history, setHistory] = useState<EngineSnapshot[]>([]);
+  const [running, setRunning] = useState(false);
+  const [speedIdx, setSpeedIdx] = useState(1);
+  const [mode, setMode] = useState<FeedMode>('simulated');
+  const [apiKey, setApiKey] = useState(
+    () => (import.meta.env.VITE_FINNHUB_API_KEY as string) ?? ''
+  );
+  const [feedStatus, setFeedStatus] = useState<FeedStatus>('disconnected');
+  const [feedError, setFeedError] = useState<string | null>(null);
+
+  const engineRef = useRef(createMicroAdapter(DEFAULT_CONFIG));
+  const simRef = useRef(
+    createTickSimulator({
+      basePrice: 1.085,
+      minRegimeTicks: 25,
+      maxRegimeTicks: 60,
+    })
+  );
+  const feedRef = useRef<ReturnType<typeof createFinnhubFeed> | null>(null);
+
+  // Push a price into the engine and append to history
+  const pushPrice = useCallback((price: number) => {
+    const snapshot = engineRef.current.step(price);
+    setHistory((prev) => {
+      const next = [...prev, snapshot];
+      return next.length > MAX_HISTORY ? next.slice(-MAX_HISTORY) : next;
+    });
+  }, []);
+
+  // Simulated step
+  const step = useCallback(() => {
+    const tick = simRef.current.nextTick();
+    pushPrice(tick.price);
+  }, [pushPrice]);
+
+  const start = useCallback(() => setRunning(true), []);
+  const stop = useCallback(() => setRunning(false), []);
+
+  const reset = useCallback(() => {
+    setRunning(false);
+    // Disconnect live feed if active
+    if (feedRef.current) {
+      feedRef.current.disconnect();
+      feedRef.current = null;
+      setFeedStatus('disconnected');
+    }
+    simRef.current.reset();
+    engineRef.current = createMicroAdapter(DEFAULT_CONFIG);
+    setHistory([]);
+  }, []);
+
+  const switchMode = useCallback(
+    (newMode: FeedMode) => {
+      // Stop and clean up before switching
+      setRunning(false);
+      if (feedRef.current) {
+        feedRef.current.disconnect();
+        feedRef.current = null;
+        setFeedStatus('disconnected');
+      }
+      engineRef.current = createMicroAdapter(DEFAULT_CONFIG);
+      setHistory([]);
+      setFeedError(null);
+      setMode(newMode);
+    },
+    []
+  );
+
+  // Simulated mode: interval-driven
+  useEffect(() => {
+    if (mode !== 'simulated' || !running) return;
+    const id = setInterval(step, SPEEDS[speedIdx].ms);
+    return () => clearInterval(id);
+  }, [mode, running, step, speedIdx]);
+
+  // Live mode: WebSocket-driven
+  useEffect(() => {
+    if (mode !== 'live' || !running) return;
+
+    if (!apiKey) {
+      setFeedError('API key required');
+      setRunning(false);
+      return;
+    }
+
+    const feed = createFinnhubFeed({ apiKey, symbol: FINNHUB_SYMBOL });
+    feedRef.current = feed;
+    setFeedStatus('connecting');
+    setFeedError(null);
+
+    // Throttle: process at most 1 tick per 50ms
+    let lastTickTime = 0;
+
+    feed.connect((price: number) => {
+      const now = Date.now();
+      if (now - lastTickTime < 50) return;
+      lastTickTime = now;
+      pushPrice(price);
+    });
+
+    // Poll feed status
+    const statusPoll = setInterval(() => {
+      setFeedStatus(feed.status);
+      if (feed.lastError) {
+        setFeedError(feed.lastError);
+      }
+    }, 500);
+
+    return () => {
+      clearInterval(statusPoll);
+      feed.disconnect();
+      feedRef.current = null;
+      setFeedStatus('disconnected');
+    };
+  }, [mode, running, apiKey, pushPrice]);
+
+  const latest = history.length > 0 ? history[history.length - 1] : null;
+
+  return {
+    history,
+    running,
+    latest,
+    step,
+    start,
+    stop,
+    reset,
+    speedIdx,
+    setSpeedIdx,
+    mode,
+    switchMode,
+    apiKey,
+    setApiKey,
+    feedStatus,
+    feedError,
+  };
+}
