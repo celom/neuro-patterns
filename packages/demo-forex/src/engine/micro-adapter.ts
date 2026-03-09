@@ -21,6 +21,8 @@ import type {
   TradeRecord,
   EngineSnapshot,
   ObserverMetrics,
+  DiagnosticEvent,
+  DialLevels,
 } from './types';
 
 // ---------------------------------------------------------------------------
@@ -176,12 +178,29 @@ function createMutableSoftmaxWinner<O>(
 // Micro Adapter Engine
 // ---------------------------------------------------------------------------
 
+export type EventListener = (event: DiagnosticEvent) => void;
+
 export interface MicroAdapter {
   step(price: number): EngineSnapshot;
   reset(): void;
+  onEvent(listener: EventListener): () => void;
 }
 
 export function createMicroAdapter(config: MicroAdapterConfig): MicroAdapter {
+  // --- Event listeners ---
+  const listeners: EventListener[] = [];
+  function emit(event: DiagnosticEvent): void {
+    for (const fn of listeners) fn(event);
+  }
+  function dialLevels(): DialLevels {
+    return {
+      ne: dial.state.norepinephrine.effective,
+      da: dial.state.dopamine.effective,
+      ach: dial.state.acetylcholine.effective,
+      serotonin: dial.state.serotonin.effective,
+    };
+  }
+
   // --- Mutable refs (tuned by Dial gain functions) ---
   const fastAlphaRef = { value: config.fastAlpha };
   const slowAlphaRef = { value: config.slowAlpha };
@@ -190,6 +209,8 @@ export function createMicroAdapter(config: MicroAdapterConfig): MicroAdapter {
   // --- State ---
   const priceWindow: number[] = [];
   let tickCount = 0;
+  let prevRegime: Regime = 'range-bound';
+  let prevRegimeConfidence = 0;
   let position: Position | null = null;
   let totalPnlPips = 0;
   let tradeCount = 0;
@@ -322,17 +343,17 @@ export function createMicroAdapter(config: MicroAdapterConfig): MicroAdapter {
       divergences.length > 0 ? divergences[0].magnitude : 0;
 
     // --- Tonic drives based on Observer findings ---
+    const signals: string[] = [];
 
     // Overconfident: high claimed performance, low actual win rate
     if (avgConfidence > winRate && divergence > 0.1) {
-      // Patience up (trade less aggressively)
+      signals.push('overconfident → 5-HT↑ DA↓');
       dial.drive({
         channel: 'serotonin',
         magnitude: divergence * 0.08,
         mode: 'tonic',
         source: 'observer-overconfidence',
       });
-      // Broaden competition (current regime detection may be wrong)
       dial.drive({
         channel: 'dopamine',
         magnitude: -divergence * 0.04,
@@ -343,7 +364,7 @@ export function createMicroAdapter(config: MicroAdapterConfig): MicroAdapter {
 
     // Underconfident: low claimed but actually winning
     if (avgConfidence < winRate && divergence > 0.1) {
-      // Sharpen competition (regime detection is better than it thinks)
+      signals.push('underconfident → DA↑');
       dial.drive({
         channel: 'dopamine',
         magnitude: divergence * 0.04,
@@ -354,6 +375,7 @@ export function createMicroAdapter(config: MicroAdapterConfig): MicroAdapter {
 
     // Error trend growing → increase learning plasticity
     if (errorTrend > 1.2) {
+      signals.push('errors growing → ACh↑');
       dial.drive({
         channel: 'acetylcholine',
         magnitude: 0.04,
@@ -364,6 +386,7 @@ export function createMicroAdapter(config: MicroAdapterConfig): MicroAdapter {
 
     // Error trend shrinking → reduce plasticity (stabilize)
     if (errorTrend < 0.8) {
+      signals.push('errors shrinking → ACh↓');
       dial.drive({
         channel: 'acetylcholine',
         magnitude: -0.02,
@@ -374,7 +397,7 @@ export function createMicroAdapter(config: MicroAdapterConfig): MicroAdapter {
 
     // Trade frequency regulation
     if (tradeFrequency > 0.15) {
-      // Too many trades → raise threshold
+      signals.push('overtrading → NE↓');
       dial.drive({
         channel: 'norepinephrine',
         magnitude: -0.03,
@@ -382,7 +405,7 @@ export function createMicroAdapter(config: MicroAdapterConfig): MicroAdapter {
         source: 'observer-freq-high',
       });
     } else if (tradeFrequency < 0.02 && tradeResults.length >= 5) {
-      // Too few trades → lower threshold
+      signals.push('undertrading → NE↑');
       dial.drive({
         channel: 'norepinephrine',
         magnitude: 0.03,
@@ -390,6 +413,17 @@ export function createMicroAdapter(config: MicroAdapterConfig): MicroAdapter {
         source: 'observer-freq-low',
       });
     }
+
+    emit({
+      kind: 'observer-eval',
+      tick: tickCount,
+      claimed: avgConfidence,
+      actual: winRate,
+      divergence,
+      errorTrend,
+      tradeFreq: tradeFrequency,
+      signals,
+    });
 
     latestObserverMetrics = {
       claimedPerformance: avgConfidence,
@@ -423,6 +457,20 @@ export function createMicroAdapter(config: MicroAdapterConfig): MicroAdapter {
     const bids = pandemonium.compete(priceWindow);
     const regime = bids[0]?.output ?? 'range-bound';
     const regimeConfidence = bids[0]?.strength ?? 0;
+
+    // Emit regime change
+    if (regime !== prevRegime) {
+      emit({
+        kind: 'regime-change',
+        tick: tick.time,
+        from: prevRegime,
+        to: regime,
+        confidence: regimeConfidence,
+        prevConfidence: prevRegimeConfidence,
+      });
+      prevRegime = regime;
+    }
+    prevRegimeConfidence = regimeConfidence;
 
     // Track rolling metrics for Observer
     recentErrors.push(absError);
@@ -465,6 +513,16 @@ export function createMicroAdapter(config: MicroAdapterConfig): MicroAdapter {
         entryTime: tickCount,
         size: 1,
       };
+      emit({
+        kind: 'trade-open',
+        tick: tick.time,
+        direction,
+        price,
+        error: absError,
+        threshold: errorThreshold,
+        regime,
+        dial: dialLevels(),
+      });
     } else if (position) {
       const holdTicks = tickCount - position.entryTime;
       const unrealizedPips =
@@ -494,6 +552,19 @@ export function createMicroAdapter(config: MicroAdapterConfig): MicroAdapter {
                 ? 'take-profit'
                 : 'error-settled',
         };
+
+        emit({
+          kind: 'trade-close',
+          tick: tick.time,
+          direction: position.direction,
+          entryPrice: position.entryPrice,
+          exitPrice: price,
+          pnlPips: netPips,
+          reason: lastTrade.reason,
+          holdTicks: holdTicks,
+          regime,
+          dial: dialLevels(),
+        });
 
         // Track for Observer
         tradeResults.push(netPips > 0);
@@ -572,7 +643,17 @@ export function createMicroAdapter(config: MicroAdapterConfig): MicroAdapter {
     fastAlphaRef.value = config.fastAlpha;
     slowAlphaRef.value = config.slowAlpha;
     closeMultiplierRef.value = 0.3;
+    prevRegime = 'range-bound';
+    prevRegimeConfidence = 0;
   }
 
-  return { step, reset };
+  function onEvent(listener: EventListener): () => void {
+    listeners.push(listener);
+    return () => {
+      const idx = listeners.indexOf(listener);
+      if (idx >= 0) listeners.splice(idx, 1);
+    };
+  }
+
+  return { step, reset, onEvent };
 }

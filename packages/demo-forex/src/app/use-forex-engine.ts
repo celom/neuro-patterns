@@ -8,9 +8,10 @@ import {
   createFinnhubFeed,
   type FeedStatus,
 } from '../engine/finnhub-feed';
-import type { EngineSnapshot } from '../engine/types';
+import type { EngineSnapshot, DiagnosticEvent } from '../engine/types';
 
 const MAX_HISTORY = 300;
+const MAX_EVENTS = 500;
 
 const SPEEDS = [
   { label: '0.5x', ms: 120 },
@@ -36,8 +37,25 @@ export function useForexEngine() {
   );
   const [feedStatus, setFeedStatus] = useState<FeedStatus>('disconnected');
   const [feedError, setFeedError] = useState<string | null>(null);
+  const [events, setEvents] = useState<DiagnosticEvent[]>([]);
 
-  const engineRef = useRef(createMicroAdapter(DEFAULT_CONFIG));
+  const initEngine = useCallback(() => {
+    const engine = createMicroAdapter(DEFAULT_CONFIG);
+    if (unsubRef.current) unsubRef.current();
+    unsubRef.current = engine.onEvent((evt) => {
+      setEvents((prev) => {
+        const next = [...prev, evt];
+        return next.length > MAX_EVENTS ? next.slice(-MAX_EVENTS) : next;
+      });
+    });
+    return engine;
+  }, []);
+
+  const engineRef = useRef<ReturnType<typeof createMicroAdapter>>(null!);
+  const unsubRef = useRef<(() => void) | null>(null);
+  if (!engineRef.current) {
+    engineRef.current = initEngine();
+  }
   const simRef = useRef(
     createTickSimulator({
       basePrice: 1.085,
@@ -74,9 +92,10 @@ export function useForexEngine() {
       setFeedStatus('disconnected');
     }
     simRef.current.reset();
-    engineRef.current = createMicroAdapter(DEFAULT_CONFIG);
+    engineRef.current = initEngine();
     setHistory([]);
-  }, []);
+    setEvents([]);
+  }, [initEngine]);
 
   const switchMode = useCallback(
     (newMode: FeedMode) => {
@@ -87,12 +106,13 @@ export function useForexEngine() {
         feedRef.current = null;
         setFeedStatus('disconnected');
       }
-      engineRef.current = createMicroAdapter(DEFAULT_CONFIG);
+      engineRef.current = initEngine();
       setHistory([]);
+      setEvents([]);
       setFeedError(null);
       setMode(newMode);
     },
-    []
+    [initEngine]
   );
 
   // Simulated mode: interval-driven
@@ -161,5 +181,6 @@ export function useForexEngine() {
     setApiKey,
     feedStatus,
     feedError,
+    events,
   };
 }

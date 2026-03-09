@@ -35,6 +35,59 @@ export interface ObserverMetrics {
   lastEvalTick: number;
 }
 
+// ---------------------------------------------------------------------------
+// Diagnostic Events
+// ---------------------------------------------------------------------------
+
+export interface DialLevels {
+  ne: number;
+  da: number;
+  ach: number;
+  serotonin: number;
+}
+
+export type DiagnosticEvent =
+  | {
+      kind: 'regime-change';
+      tick: number;
+      from: Regime;
+      to: Regime;
+      confidence: number;
+      prevConfidence: number;
+    }
+  | {
+      kind: 'trade-open';
+      tick: number;
+      direction: 'long' | 'short';
+      price: number;
+      error: number;
+      threshold: number;
+      regime: Regime;
+      dial: DialLevels;
+    }
+  | {
+      kind: 'trade-close';
+      tick: number;
+      direction: 'long' | 'short';
+      entryPrice: number;
+      exitPrice: number;
+      pnlPips: number;
+      reason: string;
+      holdTicks: number;
+      regime: Regime;
+      dial: DialLevels;
+    }
+  | {
+      kind: 'observer-eval';
+      tick: number;
+      claimed: number;
+      actual: number;
+      divergence: number;
+      errorTrend: number;
+      tradeFreq: number;
+      signals: string[];
+    };
+
 export interface EngineSnapshot {
   tick: Tick;
   regime: Regime;
