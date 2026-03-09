@@ -8,6 +8,8 @@ import {
   createFinnhubFeed,
   type FeedStatus,
 } from '../engine/finnhub-feed';
+import { createOandaFeed } from '../engine/oanda-feed';
+import { createOandaBroker, type OandaBroker } from '../engine/oanda-broker';
 import type { EngineSnapshot, DiagnosticEvent, SessionData } from '../engine/types';
 
 const MAX_HISTORY = 300;
@@ -22,11 +24,19 @@ const SPEEDS = [
 ] as const;
 
 export type SpeedOption = (typeof SPEEDS)[number];
-export type FeedMode = 'simulated' | 'live';
+export type FeedMode = 'simulated' | 'live' | 'oanda';
 
 export { SPEEDS };
 
 const FINNHUB_SYMBOL = 'OANDA:EUR_USD';
+const OANDA_INSTRUMENT = 'EUR_USD';
+
+export interface OandaCredentials {
+  apiToken: string;
+  accountId: string;
+  environment: 'practice' | 'live';
+  units: number;
+}
 
 export function useForexEngine() {
   const [history, setHistory] = useState<EngineSnapshot[]>([]);
@@ -36,9 +46,16 @@ export function useForexEngine() {
   const [apiKey, setApiKey] = useState(
     () => (import.meta.env.VITE_FINNHUB_API_KEY as string) ?? ''
   );
+  const [oandaCreds, setOandaCreds] = useState<OandaCredentials>({
+    apiToken: (import.meta.env.VITE_OANDA_API_TOKEN as string) ?? '',
+    accountId: (import.meta.env.VITE_OANDA_ACCOUNT_ID as string) ?? '',
+    environment: 'practice',
+    units: 100,
+  });
   const [feedStatus, setFeedStatus] = useState<FeedStatus>('disconnected');
   const [feedError, setFeedError] = useState<string | null>(null);
   const [events, setEvents] = useState<DiagnosticEvent[]>([]);
+  const [brokerError, setBrokerError] = useState<string | null>(null);
 
   const initEngine = useCallback(() => {
     const engine = createMicroAdapter(DEFAULT_CONFIG);
@@ -64,7 +81,8 @@ export function useForexEngine() {
       maxRegimeTicks: 60,
     })
   );
-  const feedRef = useRef<ReturnType<typeof createFinnhubFeed> | null>(null);
+  const feedRef = useRef<ReturnType<typeof createFinnhubFeed> | ReturnType<typeof createOandaFeed> | null>(null);
+  const brokerRef = useRef<OandaBroker | null>(null);
 
   // Push a price into the engine and append to history
   const pushPrice = useCallback((price: number) => {
@@ -92,6 +110,8 @@ export function useForexEngine() {
       feedRef.current = null;
       setFeedStatus('disconnected');
     }
+    brokerRef.current = null;
+    setBrokerError(null);
     simRef.current.reset();
     engineRef.current = initEngine();
     setHistory([]);
@@ -107,6 +127,8 @@ export function useForexEngine() {
         feedRef.current = null;
         setFeedStatus('disconnected');
       }
+      brokerRef.current = null;
+      setBrokerError(null);
       engineRef.current = initEngine();
       setHistory([]);
       setEvents([]);
@@ -123,7 +145,7 @@ export function useForexEngine() {
     return () => clearInterval(id);
   }, [mode, running, step, speedIdx]);
 
-  // Live mode: WebSocket-driven
+  // Live mode (Finnhub): WebSocket-driven
   useEffect(() => {
     if (mode !== 'live' || !running) return;
 
@@ -163,6 +185,76 @@ export function useForexEngine() {
       setFeedStatus('disconnected');
     };
   }, [mode, running, apiKey, pushPrice]);
+
+  // OANDA mode: streaming prices + broker execution
+  useEffect(() => {
+    if (mode !== 'oanda' || !running) return;
+
+    if (!oandaCreds.apiToken || !oandaCreds.accountId) {
+      setFeedError('OANDA API token and account ID required');
+      setRunning(false);
+      return;
+    }
+
+    // Set up price feed
+    const feed = createOandaFeed({
+      apiToken: oandaCreds.apiToken,
+      accountId: oandaCreds.accountId,
+      instrument: OANDA_INSTRUMENT,
+      environment: oandaCreds.environment,
+    });
+    feedRef.current = feed;
+    setFeedStatus('connecting');
+    setFeedError(null);
+
+    // Set up broker for order execution
+    const broker = createOandaBroker({
+      apiToken: oandaCreds.apiToken,
+      accountId: oandaCreds.accountId,
+      instrument: OANDA_INSTRUMENT,
+      environment: oandaCreds.environment,
+      units: oandaCreds.units,
+    });
+    brokerRef.current = broker;
+
+    // Forward engine events to the broker
+    const unsubBroker = engineRef.current.onEvent((evt) => {
+      broker.handleEvent(evt);
+      if (broker.lastError) {
+        setBrokerError(broker.lastError);
+      }
+    });
+
+    // Throttle: process at most 1 tick per 50ms
+    let lastTickTime = 0;
+
+    feed.connect((price: number) => {
+      const now = Date.now();
+      if (now - lastTickTime < 50) return;
+      lastTickTime = now;
+      pushPrice(price);
+    });
+
+    // Poll feed status
+    const statusPoll = setInterval(() => {
+      setFeedStatus(feed.status);
+      if (feed.lastError) {
+        setFeedError(feed.lastError);
+      }
+      if (broker.lastError) {
+        setBrokerError(broker.lastError);
+      }
+    }, 500);
+
+    return () => {
+      clearInterval(statusPoll);
+      unsubBroker();
+      feed.disconnect();
+      feedRef.current = null;
+      brokerRef.current = null;
+      setFeedStatus('disconnected');
+    };
+  }, [mode, running, oandaCreds, pushPrice]);
 
   const latest = history.length > 0 ? history[history.length - 1] : null;
 
@@ -219,8 +311,11 @@ export function useForexEngine() {
     switchMode,
     apiKey,
     setApiKey,
+    oandaCreds,
+    setOandaCreds,
     feedStatus,
     feedError,
+    brokerError,
     events,
     saveSession,
     loadSession,

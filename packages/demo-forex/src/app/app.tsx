@@ -107,7 +107,8 @@ function ProgressBar({ value, max = 1, color = 'bg-zinc-500', className = '' }: 
 export function App() {
   const {
     history, running, latest, step, start, stop, reset,
-    speedIdx, setSpeedIdx, mode, switchMode, apiKey, setApiKey, feedStatus, feedError,
+    speedIdx, setSpeedIdx, mode, switchMode, apiKey, setApiKey,
+    oandaCreds, setOandaCreds, feedStatus, feedError, brokerError,
     events, saveSession, loadSession, clearSavedSession, hasSavedSession,
   } = useForexEngine();
 
@@ -141,14 +142,20 @@ export function App() {
 
           <div className="flex items-center gap-2">
             <SegmentedControl
-              options={[{ label: 'Simulated', value: 'simulated' }, { label: 'Live', value: 'live' }]}
+              options={[
+                { label: 'Simulated', value: 'simulated' },
+                { label: 'Finnhub', value: 'live' },
+                { label: 'OANDA', value: 'oanda' },
+              ]}
               value={mode}
               onChange={(v) => {
-                if (v === 'live' && !apiKey) { setShowKeyInput(true); } else { switchMode(v as 'simulated' | 'live'); }
+                if (v === 'live' && !apiKey) { setShowKeyInput(true); }
+                else if (v === 'oanda' && (!oandaCreds.apiToken || !oandaCreds.accountId)) { setShowKeyInput(true); switchMode(v as 'simulated' | 'live' | 'oanda'); }
+                else { switchMode(v as 'simulated' | 'live' | 'oanda'); }
               }}
             />
 
-            {mode === 'live' && <FeedStatusBadge status={feedStatus} error={feedError} />}
+            {(mode === 'live' || mode === 'oanda') && <FeedStatusBadge status={feedStatus} error={feedError} />}
 
             {mode === 'simulated' && (
               <SegmentedControl
@@ -165,10 +172,10 @@ export function App() {
             )}
             <Btn
               onClick={running ? stop : start}
-              disabled={mode === 'live' && !apiKey}
+              disabled={(mode === 'live' && !apiKey) || (mode === 'oanda' && (!oandaCreds.apiToken || !oandaCreds.accountId))}
               variant={running ? 'destructive' : 'primary'}
             >
-              {running ? 'Pause' : mode === 'live' ? 'Connect' : 'Start'}
+              {running ? 'Pause' : mode === 'live' || mode === 'oanda' ? 'Connect' : 'Start'}
             </Btn>
             <Btn onClick={reset} variant="ghost">Reset</Btn>
 
@@ -182,8 +189,8 @@ export function App() {
           </div>
         </div>
 
-        {/* API key input */}
-        {(showKeyInput || (mode === 'live' && !apiKey)) && (
+        {/* Finnhub API key input */}
+        {mode === 'live' && (showKeyInput || !apiKey) && (
           <div className="max-w-[1200px] mx-auto px-6 pb-3 flex items-center gap-3">
             <span className="text-xs text-zinc-500">Finnhub API Key</span>
             <input
@@ -201,8 +208,57 @@ export function App() {
           </div>
         )}
 
+        {/* OANDA credentials input */}
+        {mode === 'oanda' && (showKeyInput || !oandaCreds.apiToken || !oandaCreds.accountId) && (
+          <div className="max-w-[1200px] mx-auto px-6 pb-3 space-y-2">
+            <div className="flex items-center gap-3">
+              <span className="text-xs text-zinc-500 w-20">API Token</span>
+              <input
+                type="password"
+                value={oandaCreds.apiToken}
+                onChange={(e) => setOandaCreds(c => ({ ...c, apiToken: e.target.value }))}
+                placeholder="OANDA v20 API token..."
+                className="flex-1 max-w-sm h-8 px-3 text-xs bg-zinc-900 border border-zinc-800 rounded-md text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:ring-1 focus:ring-zinc-700"
+              />
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="text-xs text-zinc-500 w-20">Account ID</span>
+              <input
+                type="text"
+                value={oandaCreds.accountId}
+                onChange={(e) => setOandaCreds(c => ({ ...c, accountId: e.target.value }))}
+                placeholder="e.g. 101-004-12345678-001"
+                className="flex-1 max-w-sm h-8 px-3 text-xs bg-zinc-900 border border-zinc-800 rounded-md text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:ring-1 focus:ring-zinc-700"
+              />
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="text-xs text-zinc-500 w-20">Env</span>
+              <SegmentedControl
+                options={[{ label: 'Practice', value: 'practice' }, { label: 'Live', value: 'live' }]}
+                value={oandaCreds.environment}
+                onChange={(v) => setOandaCreds(c => ({ ...c, environment: v as 'practice' | 'live' }))}
+              />
+              <span className="text-xs text-zinc-500 ml-2">Units</span>
+              <input
+                type="number"
+                value={oandaCreds.units}
+                onChange={(e) => setOandaCreds(c => ({ ...c, units: Math.max(1, Number(e.target.value) || 1) }))}
+                className="w-20 h-8 px-3 text-xs bg-zinc-900 border border-zinc-800 rounded-md text-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-700"
+              />
+              {oandaCreds.apiToken && oandaCreds.accountId && showKeyInput && (
+                <Btn onClick={() => setShowKeyInput(false)} variant="primary">
+                  Ready
+                </Btn>
+              )}
+            </div>
+          </div>
+        )}
+
         {feedError && (
           <div className="max-w-[1200px] mx-auto px-6 pb-2 text-xs text-rose-400">{feedError}</div>
+        )}
+        {brokerError && (
+          <div className="max-w-[1200px] mx-auto px-6 pb-2 text-xs text-amber-400">Broker: {brokerError}</div>
         )}
       </header>
 
