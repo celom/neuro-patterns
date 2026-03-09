@@ -17,6 +17,9 @@
     },
     {
       "path": "./packages/demo-viz"
+    },
+    {
+      "path": "./packages/demo-forex"
     }
   ]
 }
