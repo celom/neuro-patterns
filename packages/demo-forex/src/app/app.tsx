@@ -177,9 +177,10 @@ export function App() {
             </div>
 
             {/* Bottom panels */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
               <PositionPanel snapshot={latest} />
               <PnLPanel snapshot={latest} />
+              <ObserverPanel snapshot={latest} />
               <TradeLog trades={recentTrades} />
             </div>
           </>
@@ -734,7 +735,7 @@ function DialChart({ history }: { history: EngineSnapshot[] }) {
   if (history.length < 2) return null;
 
   const W = 460;
-  const H = 100;
+  const H = 120;
   const PAD_L = 40;
   const PAD_R = 8;
   const PAD_T = 8;
@@ -745,26 +746,34 @@ function DialChart({ history }: { history: EngineSnapshot[] }) {
   const y = (v: number) =>
     H - PAD_B - v * (H - PAD_T - PAD_B);
 
-  const nePath = history
-    .map(
-      (s, i) =>
-        `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(s.neLevel).toFixed(1)}`
-    )
-    .join(' ');
-  const daPath = history
-    .map(
-      (s, i) =>
-        `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(s.daLevel).toFixed(1)}`
-    )
-    .join(' ');
+  const channels = [
+    { key: 'neLevel' as const, color: '#a78bfa', label: 'NE', role: 'precision' },
+    { key: 'daLevel' as const, color: '#22d3ee', label: 'DA', role: 'competition' },
+    { key: 'achLevel' as const, color: '#4ade80', label: 'ACh', role: 'plasticity' },
+    { key: 'serotoninLevel' as const, color: '#fb923c', label: '5-HT', role: 'patience' },
+  ];
+
+  const paths = channels.map((ch) => ({
+    ...ch,
+    d: history
+      .map(
+        (s, i) =>
+          `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(s[ch.key]).toFixed(1)}`
+      )
+      .join(' '),
+  }));
+
+  const last = history[history.length - 1];
 
   return (
     <div className="bg-gray-900/50 rounded-lg p-3 border border-gray-800/40">
       <div className="text-[10px] text-gray-500 uppercase tracking-wider mb-1">
-        Neuromodulatory Dial
+        Neuromodulatory Dial{' '}
+        <span className="normal-case text-gray-600">
+          (phasic + Observer tonic)
+        </span>
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full">
-        {/* Grid lines */}
         {[0, 0.25, 0.5, 0.75, 1].map((v) => (
           <line
             key={v}
@@ -776,63 +785,43 @@ function DialChart({ history }: { history: EngineSnapshot[] }) {
             strokeWidth="0.5"
           />
         ))}
-        {/* NE line */}
-        <path
-          d={nePath}
-          fill="none"
-          stroke="#a78bfa"
-          strokeWidth="1.2"
-          opacity="0.8"
-        />
-        {/* DA line */}
-        <path
-          d={daPath}
-          fill="none"
-          stroke="#22d3ee"
-          strokeWidth="1.2"
-          opacity="0.8"
-        />
-        {/* Y-axis */}
-        <text x={PAD_L - 4} y={y(0) + 3} textAnchor="end" fill="rgba(255,255,255,0.2)" fontSize="7" fontFamily="monospace">
-          0
-        </text>
-        <text x={PAD_L - 4} y={y(0.5) + 3} textAnchor="end" fill="rgba(255,255,255,0.2)" fontSize="7" fontFamily="monospace">
-          0.5
-        </text>
-        <text x={PAD_L - 4} y={y(1) + 3} textAnchor="end" fill="rgba(255,255,255,0.2)" fontSize="7" fontFamily="monospace">
-          1.0
-        </text>
-        {/* Current values */}
-        <circle
-          cx={x(history.length - 1)}
-          cy={y(history[history.length - 1].neLevel)}
-          r="2"
-          fill="#a78bfa"
-        />
-        <circle
-          cx={x(history.length - 1)}
-          cy={y(history[history.length - 1].daLevel)}
-          r="2"
-          fill="#22d3ee"
-        />
+        {paths.map((p) => (
+          <path
+            key={p.key}
+            d={p.d}
+            fill="none"
+            stroke={p.color}
+            strokeWidth="1.2"
+            opacity="0.7"
+          />
+        ))}
+        {paths.map((p) => (
+          <circle
+            key={`dot-${p.key}`}
+            cx={x(history.length - 1)}
+            cy={y(last[p.key])}
+            r="2"
+            fill={p.color}
+          />
+        ))}
+        <text x={PAD_L - 4} y={y(0) + 3} textAnchor="end" fill="rgba(255,255,255,0.2)" fontSize="7" fontFamily="monospace">0</text>
+        <text x={PAD_L - 4} y={y(0.5) + 3} textAnchor="end" fill="rgba(255,255,255,0.2)" fontSize="7" fontFamily="monospace">0.5</text>
+        <text x={PAD_L - 4} y={y(1) + 3} textAnchor="end" fill="rgba(255,255,255,0.2)" fontSize="7" fontFamily="monospace">1.0</text>
       </svg>
-      <div className="flex gap-4 text-[10px] text-gray-600 mt-1">
-        <span className="flex items-center gap-1">
-          <span className="w-2 h-2 rounded-full bg-purple-400 inline-block" />
-          NE{' '}
-          <span className="text-purple-400">
-            {history[history.length - 1].neLevel.toFixed(2)}
+      <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[10px] text-gray-600 mt-1">
+        {channels.map((ch) => (
+          <span key={ch.key} className="flex items-center gap-1">
+            <span
+              className="w-1.5 h-1.5 rounded-full inline-block"
+              style={{ backgroundColor: ch.color }}
+            />
+            {ch.label}{' '}
+            <span style={{ color: ch.color }}>
+              {last[ch.key].toFixed(2)}
+            </span>
+            <span className="text-gray-700">{ch.role}</span>
           </span>
-          <span className="text-gray-700 ml-1">precision / reactivity</span>
-        </span>
-        <span className="flex items-center gap-1">
-          <span className="w-2 h-2 rounded-full bg-cyan-400 inline-block" />
-          DA{' '}
-          <span className="text-cyan-400">
-            {history[history.length - 1].daLevel.toFixed(2)}
-          </span>
-          <span className="text-gray-700 ml-1">competition sharpness</span>
-        </span>
+        ))}
       </div>
     </div>
   );
@@ -947,6 +936,89 @@ function PnLPanel({ snapshot: s }: { snapshot: EngineSnapshot }) {
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Observer Panel
+// ---------------------------------------------------------------------------
+
+function ObserverPanel({ snapshot: s }: { snapshot: EngineSnapshot }) {
+  const m = s.observerMetrics;
+
+  return (
+    <div className="bg-gray-900/50 rounded-lg p-3 border border-gray-800/40">
+      <div className="text-[10px] text-gray-500 uppercase tracking-wider mb-2">
+        Observer
+      </div>
+      {m ? (
+        <div className="space-y-2">
+          {/* Claimed vs Actual */}
+          <div>
+            <div className="flex justify-between text-[10px] mb-0.5">
+              <span className="text-gray-500">Claimed</span>
+              <span className="text-gray-400">
+                {(m.claimedPerformance * 100).toFixed(0)}%
+              </span>
+            </div>
+            <div className="h-1 bg-gray-800 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-blue-500 rounded-full"
+                style={{ width: `${m.claimedPerformance * 100}%` }}
+              />
+            </div>
+          </div>
+          <div>
+            <div className="flex justify-between text-[10px] mb-0.5">
+              <span className="text-gray-500">Win Rate</span>
+              <span className="text-gray-400">
+                {(m.actualWinRate * 100).toFixed(0)}%
+              </span>
+            </div>
+            <div className="h-1 bg-gray-800 rounded-full overflow-hidden">
+              <div
+                className={`h-full rounded-full ${
+                  m.actualWinRate >= 0.5 ? 'bg-emerald-500' : 'bg-red-500'
+                }`}
+                style={{ width: `${m.actualWinRate * 100}%` }}
+              />
+            </div>
+          </div>
+          {/* Divergence */}
+          <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[10px] mt-1">
+            <span className="text-gray-600">Divergence</span>
+            <span
+              className={`text-right ${
+                m.divergence > 0.2
+                  ? 'text-amber-400'
+                  : 'text-gray-400'
+              }`}
+            >
+              {m.divergence.toFixed(3)}
+            </span>
+            <span className="text-gray-600">Error trend</span>
+            <span
+              className={`text-right ${
+                m.errorTrend > 1.2
+                  ? 'text-red-400'
+                  : m.errorTrend < 0.8
+                    ? 'text-emerald-400'
+                    : 'text-gray-400'
+              }`}
+            >
+              {m.errorTrend > 1.05 ? '\u2191' : m.errorTrend < 0.95 ? '\u2193' : '\u2192'}{' '}
+              {m.errorTrend.toFixed(2)}x
+            </span>
+            <span className="text-gray-600">Trade freq</span>
+            <span className="text-gray-400 text-right">
+              {(m.tradeFrequency * 100).toFixed(1)}%
+            </span>
+          </div>
+        </div>
+      ) : (
+        <div className="text-gray-600 text-xs py-2">Collecting data...</div>
+      )}
     </div>
   );
 }
