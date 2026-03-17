@@ -8,8 +8,8 @@ import {
   createFinnhubFeed,
   type FeedStatus,
 } from '../engine/finnhub-feed';
-import { createOandaFeed } from '../engine/oanda-feed';
-import { createOandaBroker, type OandaBroker } from '../engine/oanda-broker';
+import { createIBFeed } from '../engine/ib-feed';
+import { createIBBroker, type IBBroker } from '../engine/ib-broker';
 import type { EngineSnapshot, DiagnosticEvent, SessionData } from '../engine/types';
 
 const MAX_HISTORY = 300;
@@ -24,17 +24,18 @@ const SPEEDS = [
 ] as const;
 
 export type SpeedOption = (typeof SPEEDS)[number];
-export type FeedMode = 'simulated' | 'live' | 'oanda';
+export type FeedMode = 'simulated' | 'live' | 'ib';
 
 export { SPEEDS };
 
 const FINNHUB_SYMBOL = 'OANDA:EUR_USD';
-const OANDA_INSTRUMENT = 'EUR_USD';
+const IB_SYMBOL = 'EUR.USD';
+const DEFAULT_BRIDGE_URL = 'ws://localhost:4001';
 
-export interface OandaCredentials {
-  apiToken: string;
-  accountId: string;
-  environment: 'practice' | 'live';
+export interface IBCredentials {
+  /** WebSocket URL of the IB bridge server */
+  bridgeUrl: string;
+  /** Position size in units */
   units: number;
 }
 
@@ -46,11 +47,9 @@ export function useForexEngine() {
   const [apiKey, setApiKey] = useState(
     () => (import.meta.env.VITE_FINNHUB_API_KEY as string) ?? ''
   );
-  const [oandaCreds, setOandaCreds] = useState<OandaCredentials>({
-    apiToken: (import.meta.env.VITE_OANDA_API_TOKEN as string) ?? '',
-    accountId: (import.meta.env.VITE_OANDA_ACCOUNT_ID as string) ?? '',
-    environment: 'practice',
-    units: 100,
+  const [ibCreds, setIBCreds] = useState<IBCredentials>({
+    bridgeUrl: (import.meta.env.VITE_IB_BRIDGE_URL as string) ?? DEFAULT_BRIDGE_URL,
+    units: 20000,
   });
   const [feedStatus, setFeedStatus] = useState<FeedStatus>('disconnected');
   const [feedError, setFeedError] = useState<string | null>(null);
@@ -81,8 +80,8 @@ export function useForexEngine() {
       maxRegimeTicks: 60,
     })
   );
-  const feedRef = useRef<ReturnType<typeof createFinnhubFeed> | ReturnType<typeof createOandaFeed> | null>(null);
-  const brokerRef = useRef<OandaBroker | null>(null);
+  const feedRef = useRef<ReturnType<typeof createFinnhubFeed> | ReturnType<typeof createIBFeed> | null>(null);
+  const brokerRef = useRef<IBBroker | null>(null);
 
   // Push a price into the engine and append to history
   const pushPrice = useCallback((price: number) => {
@@ -186,36 +185,33 @@ export function useForexEngine() {
     };
   }, [mode, running, apiKey, pushPrice]);
 
-  // OANDA mode: streaming prices + broker execution
+  // IB mode: TWS bridge streaming prices + broker execution
   useEffect(() => {
-    if (mode !== 'oanda' || !running) return;
+    if (mode !== 'ib' || !running) return;
 
-    if (!oandaCreds.apiToken || !oandaCreds.accountId) {
-      setFeedError('OANDA API token and account ID required');
+    if (!ibCreds.bridgeUrl) {
+      setFeedError('IB bridge URL required');
       setRunning(false);
       return;
     }
 
-    // Set up price feed
-    const feed = createOandaFeed({
-      apiToken: oandaCreds.apiToken,
-      accountId: oandaCreds.accountId,
-      instrument: OANDA_INSTRUMENT,
-      environment: oandaCreds.environment,
+    // Set up price feed via bridge WebSocket
+    const feed = createIBFeed({
+      bridgeUrl: ibCreds.bridgeUrl,
+      symbol: IB_SYMBOL,
     });
     feedRef.current = feed;
     setFeedStatus('connecting');
     setFeedError(null);
 
-    // Set up broker for order execution
-    const broker = createOandaBroker({
-      apiToken: oandaCreds.apiToken,
-      accountId: oandaCreds.accountId,
-      instrument: OANDA_INSTRUMENT,
-      environment: oandaCreds.environment,
-      units: oandaCreds.units,
+    // Set up broker for order execution via same bridge
+    const broker = createIBBroker({
+      bridgeUrl: ibCreds.bridgeUrl,
+      symbol: IB_SYMBOL,
+      units: ibCreds.units,
     });
     brokerRef.current = broker;
+    broker.connect();
 
     // Forward engine events to the broker
     const unsubBroker = engineRef.current.onEvent((evt) => {
@@ -250,11 +246,12 @@ export function useForexEngine() {
       clearInterval(statusPoll);
       unsubBroker();
       feed.disconnect();
+      broker.disconnect();
       feedRef.current = null;
       brokerRef.current = null;
       setFeedStatus('disconnected');
     };
-  }, [mode, running, oandaCreds, pushPrice]);
+  }, [mode, running, ibCreds, pushPrice]);
 
   const latest = history.length > 0 ? history[history.length - 1] : null;
 
@@ -311,8 +308,8 @@ export function useForexEngine() {
     switchMode,
     apiKey,
     setApiKey,
-    oandaCreds,
-    setOandaCreds,
+    ibCreds,
+    setIBCreds,
     feedStatus,
     feedError,
     brokerError,

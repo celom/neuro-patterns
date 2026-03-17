@@ -7,11 +7,14 @@
 ## 1. Architecture Overview
 
 ```
-Tick Source (Simulator | Finnhub WS | OANDA Stream)
+Tick Source (Simulator | Finnhub WS | IB TWS via Bridge)
         ↓ pushPrice(price)
   engine.step(price) → EngineSnapshot
         ↓
   History buffer (max 300) → UI / API consumers
+
+IB TWS Architecture:
+  Browser ←WebSocket→ ib-bridge.ts ←TCP Socket→ TWS / IB Gateway
 ```
 
 ### Source Files
@@ -23,8 +26,10 @@ packages/demo-forex/src/
 │   ├── micro-adapter.ts       # Main engine: predictive loop + pandemonium + dial + observer
 │   ├── tick-simulator.ts      # Regime-based price generator for testing
 │   ├── finnhub-feed.ts        # WebSocket feed via Finnhub API
-│   ├── oanda-feed.ts          # OANDA v20 streaming price feed
-│   └── oanda-broker.ts        # OANDA v20 order execution adapter
+│   ├── ib-feed.ts             # IB TWS price feed via WebSocket bridge
+│   └── ib-broker.ts           # IB TWS order execution via WebSocket bridge
+├── server/
+│   └── ib-bridge.ts           # Node bridge: TWS TCP ↔ browser WebSocket
 └── app/
     ├── app.tsx                # React UI (7 panels + 2 charts + event log)
     └── use-forex-engine.ts    # React hook: engine lifecycle + session persistence
