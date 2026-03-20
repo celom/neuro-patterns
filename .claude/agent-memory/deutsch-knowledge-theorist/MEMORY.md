@@ -98,6 +98,13 @@ Engine (4), Composition bridges (4), Descriptor (2)
 - Constructor-theoretic: single pass does not achieve the claimed transformation (local consistency)
 - See [predictive-loop-critique.md](predictive-loop-critique.md) for full analysis
 
+## Session 11: Consolidation Persistence (2026-03-20)
+- Decision: inject StorageBackend into ConsolidationTarget factory (Proposal B)
+- Rejected: extending DomainAdapter with save/load (Proposal A)
+- Key principle: constructor self-preservation is constitutive, not environmental
+- Error-correction must be co-located with persistence
+- See [consolidation-persistence-analysis.md](consolidation-persistence-analysis.md) for full analysis
+
 ## Shared Architectural Principles
 1. Substrate independence (mine) 2. Composability 3. Anti-Cartesian (Dennett)
 4. Hard-to-vary (mine) 5. Neuroanatomical grounding (Damasio)
