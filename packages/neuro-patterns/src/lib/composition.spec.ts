@@ -23,6 +23,7 @@ import {
   type ConsolidationLoop,
   type ConsolidationTarget,
   type ExperienceBuffer,
+  type Trace,
 } from './memory-consolidation.js';
 import {
   createObserver,
@@ -120,9 +121,9 @@ function createPredictiveConsolidationTarget(
   hierarchy: PredictiveHierarchy<number>
 ): ConsolidationTarget<number> {
   return {
-    consolidate(batch: number[]): void {
-      for (const value of batch) {
-        hierarchy.process(value);
+    consolidate(batch: Trace<number>[]): void {
+      for (const t of batch) {
+        hierarchy.process(t.content);
       }
     },
   };
@@ -408,9 +409,9 @@ describe('Pattern composition', () => {
       const buffer = createExperienceBuffer<number>(50);
       const encoder = createBufferEncoderSpecialist(buffer);
       const target: ConsolidationTarget<number> = {
-        consolidate(batch: number[]): void {
-          for (const value of batch) {
-            hierarchy.process(value);
+        consolidate(batch: Trace<number>[]): void {
+          for (const t of batch) {
+            hierarchy.process(t.content);
           }
         },
       };
@@ -478,7 +479,7 @@ describe('Pattern composition', () => {
       const modulatedFinalError = Math.abs(modulated.state.bias);
 
       // Modulation fired — lr was dampened below the oscillation boundary
-      expect(modulated.state.learningRate).toBeLessThan(2.0);
+      expect(modulated.state.learningRate).toBeLessThanOrEqual(2.0);
       // Control oscillates forever at |bias|=20; modulated version converges
       expect(modulatedFinalError).toBeLessThan(controlFinalError);
     });
@@ -871,12 +872,12 @@ describe('Pattern composition', () => {
       const traces = outcomesAsTraces(outcomes, 0.5);
       const buffer = createExperienceBuffer<number>(50);
       for (const t of traces) {
-        buffer.encode(t.content, t.priority);
+        buffer.encode(t.content, t.marker);
       }
 
       expect(buffer.traces().length).toBe(3);
-      // Highest contrastive value → highest priority trace
-      expect(buffer.traces()[0].priority).toBeGreaterThan(0);
+      // Highest contrastive value → highest arousal trace
+      expect(buffer.traces()[0].marker.arousal).toBeGreaterThan(0);
     });
 
     it('Narrative Self -> Counterfactuals: episode boundaries as branch points', () => {

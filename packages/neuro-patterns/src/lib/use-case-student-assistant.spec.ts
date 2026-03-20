@@ -25,6 +25,7 @@ import {
   type ConsolidationTarget,
   type ExperienceBuffer,
   type ConsolidationLoop,
+  type Trace,
 } from './memory-consolidation.js';
 import {
   createObserver,
@@ -230,9 +231,9 @@ function createPredictiveConsolidationTarget(
   hierarchy: PredictiveHierarchy<number>
 ): ConsolidationTarget<number> {
   return {
-    consolidate(batch: number[]): void {
-      for (const value of batch) {
-        hierarchy.process(value);
+    consolidate(batch: Trace<number>[]): void {
+      for (const t of batch) {
+        hierarchy.process(t.content);
       }
     },
   };
@@ -724,7 +725,7 @@ describe('Use case: College Student Assistant', () => {
     const errorBefore = Math.abs(sys.layer.predict(cfTarget) - cfTarget);
 
     for (const t of traces) {
-      sys.buffer.encode(t.content, t.priority);
+      sys.buffer.encode(t.content, t.marker);
     }
 
     // Buffer grew by the number of traces
@@ -876,7 +877,7 @@ describe('Use case: College Student Assistant', () => {
     // Feed counterfactual traces back to buffer
     const cfTraces = outcomesAsTraces(outcomes, 0.5);
     for (const t of cfTraces) {
-      sys.buffer.encode(t.content, t.priority);
+      sys.buffer.encode(t.content, t.marker);
     }
 
     // Phase 5: Improvement scores (55-75) with consolidation cycles

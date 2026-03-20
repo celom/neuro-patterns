@@ -1,5 +1,4 @@
-import type { Trace } from './memory-consolidation.js';
-import { createExperienceBuffer } from './memory-consolidation.js';
+import { createExperienceBuffer, toSomaticMarker, type Trace } from './memory-consolidation.js';
 import {
   createObserver,
   absoluteDivergence,
@@ -25,7 +24,7 @@ import {
 
 /** Create a simple numeric trace. */
 function trace(content: number, timestamp: number, priority = 1): Trace<number> {
-  return { content, timestamp, priority };
+  return { content, timestamp, marker: toSomaticMarker(priority) };
 }
 
 /** Sum aggregator for numeric traces. */
@@ -369,9 +368,9 @@ describe('Narrative Self Aggregator', () => {
     const opaque = (n: number) => ({ _brand: n }) as unknown as Opaque;
 
     const traces: Trace<Opaque>[] = [
-      { content: opaque(1), timestamp: 0, priority: 1 },
-      { content: opaque(2), timestamp: 5, priority: 1 },
-      { content: opaque(3), timestamp: 15, priority: 1 },
+      { content: opaque(1), timestamp: 0, marker: toSomaticMarker(1) },
+      { content: opaque(2), timestamp: 5, marker: toSomaticMarker(1) },
+      { content: opaque(3), timestamp: 15, marker: toSomaticMarker(1) },
     ];
 
     const self = createNarrativeSelf<Opaque>({

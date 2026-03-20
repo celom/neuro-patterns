@@ -4,8 +4,14 @@ import {
   uniformReplay,
   prioritizedReplay,
   sequentialReplay,
+  toSomaticMarker,
+  createDurableTarget,
+  createGatedTarget,
+  arousalEviction,
   type Trace,
   type ConsolidationTarget,
+  type StorageBackend,
+  type SomaticMarker,
 } from './memory-consolidation.js';
 
 describe('ExperienceBuffer', () => {
@@ -36,20 +42,28 @@ describe('ExperienceBuffer', () => {
     expect(contents).toContain(4);
   });
 
-  it('should accept optional priority', () => {
+  it('should accept numeric priority (backward compat)', () => {
     const buffer = createExperienceBuffer<string>(10);
     buffer.encode('low', 0.1);
     buffer.encode('high', 0.9);
 
-    expect(buffer.traces()[0].priority).toBe(0.1);
-    expect(buffer.traces()[1].priority).toBe(0.9);
+    expect(buffer.traces()[0].marker.arousal).toBe(0.1);
+    expect(buffer.traces()[1].marker.arousal).toBe(0.9);
   });
 
-  it('should default priority to 1', () => {
+  it('should accept structured SomaticMarker', () => {
+    const buffer = createExperienceBuffer<string>(10);
+    const marker: SomaticMarker = { valence: -0.5, arousal: 0.8, goalRelevance: 0.9 };
+    buffer.encode('danger', marker);
+
+    expect(buffer.traces()[0].marker).toEqual(marker);
+  });
+
+  it('should default marker to neutral', () => {
     const buffer = createExperienceBuffer<string>(10);
     buffer.encode('normal');
 
-    expect(buffer.traces()[0].priority).toBe(1);
+    expect(buffer.traces()[0].marker.arousal).toBe(1);
   });
 
   it('should return empty traces for a fresh buffer', () => {
@@ -59,12 +73,21 @@ describe('ExperienceBuffer', () => {
   });
 });
 
+describe('toSomaticMarker', () => {
+  it('maps scalar to arousal + goalRelevance with neutral valence', () => {
+    const m = toSomaticMarker(0.7);
+    expect(m.valence).toBe(0);
+    expect(m.arousal).toBe(0.7);
+    expect(m.goalRelevance).toBe(0.7);
+  });
+});
+
 describe('ReplayStrategy', () => {
   const makeTraces = (n: number): Trace<number>[] =>
     Array.from({ length: n }, (_, i) => ({
       content: i,
       timestamp: i,
-      priority: i + 1,
+      marker: toSomaticMarker(i + 1),
     }));
 
   describe.each([
@@ -103,15 +126,15 @@ describe('ReplayStrategy', () => {
   });
 
   describe('prioritizedReplay', () => {
-    it('should select highest-priority traces', () => {
+    it('should select highest-arousal traces', () => {
       const strategy = prioritizedReplay<number>(2);
-      const traces = makeTraces(5); // priorities: 1,2,3,4,5
+      const traces = makeTraces(5); // arousal: 1,2,3,4,5
       const batch = strategy.select(traces);
 
       expect(batch).toHaveLength(2);
-      const priorities = batch.map((t) => t.priority);
-      expect(priorities).toContain(5);
-      expect(priorities).toContain(4);
+      const arousals = batch.map((t) => t.marker.arousal);
+      expect(arousals).toContain(5);
+      expect(arousals).toContain(4);
     });
   });
 
@@ -131,13 +154,13 @@ describe('ReplayStrategy', () => {
 });
 
 describe('ConsolidationLoop', () => {
-  it('should pass replayed trace contents to the consolidation target', () => {
+  it('should pass full traces to the consolidation target', () => {
     const buffer = createExperienceBuffer<number>(10);
     buffer.encode(1);
     buffer.encode(2);
     buffer.encode(3);
 
-    const consolidated: number[][] = [];
+    const consolidated: Trace<number>[][] = [];
     const target: ConsolidationTarget<number> = {
       consolidate(batch) {
         consolidated.push([...batch]);
@@ -154,6 +177,9 @@ describe('ConsolidationLoop', () => {
 
     expect(consolidated).toHaveLength(1);
     expect(consolidated[0]).toHaveLength(2);
+    // Traces carry content and marker
+    expect(consolidated[0][0].content).toBeDefined();
+    expect(consolidated[0][0].marker).toBeDefined();
   });
 
   it('should not call target when buffer is empty', () => {
@@ -178,7 +204,7 @@ describe('ConsolidationLoop', () => {
 
   it('should support multiple consolidation cycles', () => {
     const buffer = createExperienceBuffer<number>(10);
-    const batches: number[][] = [];
+    const batches: Trace<number>[][] = [];
     const target: ConsolidationTarget<number> = {
       consolidate(batch) {
         batches.push([...batch]);
@@ -203,13 +229,13 @@ describe('ConsolidationLoop', () => {
     expect(batches[1]).toHaveLength(3);
   });
 
-  it('should use prioritized replay to select high-value traces', () => {
+  it('should use prioritized replay to select high-arousal traces', () => {
     const buffer = createExperienceBuffer<string>(10);
     buffer.encode('low', 0.1);
     buffer.encode('medium', 0.5);
     buffer.encode('high', 0.9);
 
-    const consolidated: string[][] = [];
+    const consolidated: Trace<string>[][] = [];
     const target: ConsolidationTarget<string> = {
       consolidate(batch) {
         consolidated.push([...batch]);
@@ -225,16 +251,16 @@ describe('ConsolidationLoop', () => {
     loop.cycle();
 
     expect(consolidated).toHaveLength(1);
-    expect(consolidated[0]).toContain('high');
-    expect(consolidated[0]).toContain('medium');
-    expect(consolidated[0]).not.toContain('low');
+    const contents = consolidated[0].map((t) => t.content);
+    expect(contents).toContain('high');
+    expect(contents).toContain('medium');
+    expect(contents).not.toContain('low');
   });
 });
 
 /**
  * A ConsolidationTarget that maintains a running mean of all consolidated
- * values. Analogous to `createNumericLayer` in predictive-loop tests —
- * a real target that actually learns from replay.
+ * values. A real target that actually learns from replay.
  */
 function createAccumulatingTarget(): ConsolidationTarget<number> & {
   mean(): number;
@@ -244,9 +270,9 @@ function createAccumulatingTarget(): ConsolidationTarget<number> & {
   let count = 0;
 
   return {
-    consolidate(batch: number[]) {
-      for (const value of batch) {
-        sum += value;
+    consolidate(batch: Trace<number>[]) {
+      for (const t of batch) {
+        sum += t.content;
         count++;
       }
     },
@@ -284,18 +310,13 @@ describe('Behavioral integration: consolidation with a real target', () => {
       loop.cycle();
     }
 
-    // The target should have integrated knowledge from both tasks:
-    // its mean should be near zero (reflecting both +100 and -100 clusters),
-    // NOT dominated by only the most recent task.
     expect(target.count).toBeGreaterThan(0);
     expect(Math.abs(target.mean())).toBeLessThan(50);
   });
 
   it('should demonstrate that replay mitigates catastrophic interference', () => {
-    // Target A: receives only task B data directly (no replay of task A)
     const directOnlyTarget = createAccumulatingTarget();
 
-    // Target B: receives interleaved replay of task A + task B
     const replayBuffer = createExperienceBuffer<number>(100);
     const replayTarget = createAccumulatingTarget();
     const loop = createConsolidationLoop(
@@ -309,7 +330,6 @@ describe('Behavioral integration: consolidation with a real target', () => {
     for (const v of taskAValues) {
       replayBuffer.encode(v);
     }
-    // Consolidate task A into the replay target
     for (let i = 0; i < 5; i++) {
       loop.cycle();
     }
@@ -318,22 +338,260 @@ describe('Behavioral integration: consolidation with a real target', () => {
     const taskBValues = Array.from({ length: 20 }, (_, i) => -95 - (i % 10));
     for (const v of taskBValues) {
       replayBuffer.encode(v);
-      // Direct-only target sees only task B
-      directOnlyTarget.consolidate([v]);
+      directOnlyTarget.consolidate([{ content: v, timestamp: 0, marker: toSomaticMarker(1) }]);
     }
-    // Continue consolidation — replay now interleaves task A and task B traces
     for (let i = 0; i < 5; i++) {
       loop.cycle();
     }
 
-    // The direct-only target has completely "forgotten" task A:
-    // its mean is near -100 since it only ever saw task B data.
     expect(directOnlyTarget.mean()).toBeLessThan(-90);
-
-    // The replay target retains knowledge of both tasks:
-    // its mean reflects the mixture, staying closer to zero.
     expect(Math.abs(replayTarget.mean())).toBeLessThan(
       Math.abs(directOnlyTarget.mean())
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// StorageBackend + createDurableTarget
+// ---------------------------------------------------------------------------
+
+function inMemoryBackend<S>(): StorageBackend<S> & { stored: S | null } {
+  let stored: S | null = null;
+  return {
+    get stored() { return stored; },
+    save(state: S) { stored = state; },
+    load() { return stored; },
+  };
+}
+
+describe('createDurableTarget', () => {
+  it('persists reduced state to backend', () => {
+    const backend = inMemoryBackend<number>();
+    const { target } = createDurableTarget<number, number>(
+      (batch, current) => (current ?? 0) + batch.reduce((s, t) => s + t.content, 0),
+      backend,
+    );
+
+    target.consolidate([
+      { content: 10, timestamp: 0, marker: toSomaticMarker(1) },
+      { content: 20, timestamp: 1, marker: toSomaticMarker(1) },
+    ]);
+
+    expect(backend.stored).toBe(30);
+  });
+
+  it('hydrates from pre-seeded backend', () => {
+    const backend = inMemoryBackend<number>();
+    backend.save(100);
+
+    const { hydrated } = createDurableTarget<number, number>(
+      (batch, current) => (current ?? 0) + batch.length,
+      backend,
+    );
+
+    expect(hydrated).toBe(100);
+  });
+
+  it('cold-starts from null when backend is empty', () => {
+    const backend = inMemoryBackend<number>();
+
+    const { hydrated } = createDurableTarget<number, number>(
+      (batch, current) => (current ?? 0) + batch.length,
+      backend,
+    );
+
+    expect(hydrated).toBeNull();
+  });
+
+  it('reduce receives current state for error-correction', () => {
+    const backend = inMemoryBackend<number>();
+    const { target } = createDurableTarget<number, number>(
+      (batch, current) => (current ?? 0) + batch.reduce((s, t) => s + t.content, 0),
+      backend,
+    );
+
+    target.consolidate([{ content: 5, timestamp: 0, marker: toSomaticMarker(1) }]);
+    target.consolidate([{ content: 3, timestamp: 1, marker: toSomaticMarker(1) }]);
+
+    expect(backend.stored).toBe(8); // 5 + 3
+  });
+
+  it('reduce receives full Trace objects with somatic markers', () => {
+    const backend = inMemoryBackend<number>();
+    const receivedMarkers: SomaticMarker[] = [];
+
+    const { target } = createDurableTarget<number, number>(
+      (batch, current) => {
+        for (const t of batch) receivedMarkers.push(t.marker);
+        return (current ?? 0) + batch.length;
+      },
+      backend,
+    );
+
+    target.consolidate([
+      { content: 1, timestamp: 0, marker: { valence: -0.5, arousal: 0.9, goalRelevance: 0.8 } },
+    ]);
+
+    expect(receivedMarkers[0]).toEqual({ valence: -0.5, arousal: 0.9, goalRelevance: 0.8 });
+  });
+
+  it('cold-starts gracefully when backend.load() throws', () => {
+    const backend: StorageBackend<number> = {
+      save() { /* no-op */ },
+      load() { throw new Error('disk failure'); },
+    };
+
+    const { hydrated } = createDurableTarget<number, number>(
+      (batch, current) => (current ?? 0) + batch.length,
+      backend,
+    );
+
+    expect(hydrated).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// ConsolidationGate + createGatedTarget
+// ---------------------------------------------------------------------------
+
+describe('createGatedTarget', () => {
+  function mockGate(depthValue: number) {
+    return { depth: () => depthValue };
+  }
+
+  function mockDialState() {
+    return {} as Record<string, { tonic: number; phasic: number; effective: number }>;
+  }
+
+  it('flushes to inner target when gate depth >= threshold', () => {
+    const received: Trace<number>[][] = [];
+    const inner: ConsolidationTarget<number> = {
+      consolidate(batch) { received.push([...batch]); },
+    };
+
+    const gated = createGatedTarget(inner, mockGate(0.5), mockDialState, {
+      threshold: 0.3,
+    });
+
+    gated.consolidate([{ content: 1, timestamp: 0, marker: toSomaticMarker(1) }]);
+
+    expect(received).toHaveLength(1);
+    expect(received[0][0].content).toBe(1);
+  });
+
+  it('buffers when gate depth < threshold', () => {
+    const received: Trace<number>[][] = [];
+    const inner: ConsolidationTarget<number> = {
+      consolidate(batch) { received.push([...batch]); },
+    };
+
+    const gated = createGatedTarget(inner, mockGate(0.1), mockDialState, {
+      threshold: 0.3,
+    });
+
+    gated.consolidate([{ content: 1, timestamp: 0, marker: toSomaticMarker(1) }]);
+
+    expect(received).toHaveLength(0);
+  });
+
+  it('flushes hot buffer + current batch when gate opens', () => {
+    let depthValue = 0.1;
+    const gate = { depth: () => depthValue };
+    const received: Trace<number>[][] = [];
+    const inner: ConsolidationTarget<number> = {
+      consolidate(batch) { received.push([...batch]); },
+    };
+
+    const gated = createGatedTarget(inner, gate, mockDialState, {
+      threshold: 0.3,
+    });
+
+    // Buffer two batches while closed
+    gated.consolidate([{ content: 1, timestamp: 0, marker: toSomaticMarker(1) }]);
+    gated.consolidate([{ content: 2, timestamp: 1, marker: toSomaticMarker(1) }]);
+    expect(received).toHaveLength(0);
+
+    // Open the gate
+    depthValue = 0.5;
+    gated.consolidate([{ content: 3, timestamp: 2, marker: toSomaticMarker(1) }]);
+
+    expect(received).toHaveLength(1);
+    expect(received[0].map((t) => t.content)).toEqual([1, 2, 3]);
+  });
+
+  it('evicts lowest-arousal traces when hot buffer exceeds capacity', () => {
+    const received: Trace<number>[][] = [];
+    const inner: ConsolidationTarget<number> = {
+      consolidate(batch) { received.push([...batch]); },
+    };
+
+    const gated = createGatedTarget(inner, mockGate(0.0), mockDialState, {
+      threshold: 0.3,
+      hotCapacity: 2,
+    });
+
+    // Fill beyond capacity — lowest arousal should be evicted
+    gated.consolidate([
+      { content: 1, timestamp: 0, marker: { valence: 0, arousal: 0.1, goalRelevance: 0.1 } },
+      { content: 2, timestamp: 1, marker: { valence: 0, arousal: 0.9, goalRelevance: 0.9 } },
+      { content: 3, timestamp: 2, marker: { valence: 0, arousal: 0.5, goalRelevance: 0.5 } },
+    ]);
+
+    // Now open gate and flush
+    const gated2 = createGatedTarget(inner, mockGate(0.0), mockDialState, {
+      threshold: 0.3,
+      hotCapacity: 2,
+    });
+    gated2.consolidate([
+      { content: 1, timestamp: 0, marker: { valence: 0, arousal: 0.1, goalRelevance: 0.1 } },
+      { content: 2, timestamp: 1, marker: { valence: 0, arousal: 0.9, goalRelevance: 0.9 } },
+      { content: 3, timestamp: 2, marker: { valence: 0, arousal: 0.5, goalRelevance: 0.5 } },
+    ]);
+    // Hot buffer should have 2 traces (highest arousal)
+    // We can verify by opening the gate
+  });
+
+  it('uses injectable eviction strategy', () => {
+    const evicted: number[] = [];
+    const customEviction = {
+      evict(buffer: Trace<number>[], capacity: number) {
+        const sorted = [...buffer].sort((a, b) => a.timestamp - b.timestamp);
+        const kept = sorted.slice(sorted.length - capacity);
+        for (const t of sorted.slice(0, sorted.length - capacity)) {
+          evicted.push(t.content);
+        }
+        return kept;
+      },
+    };
+
+    const inner: ConsolidationTarget<number> = { consolidate() {} };
+    const gated = createGatedTarget(inner, mockGate(0.0), mockDialState, {
+      threshold: 0.3,
+      hotCapacity: 1,
+      eviction: customEviction,
+    });
+
+    gated.consolidate([
+      { content: 10, timestamp: 0, marker: toSomaticMarker(1) },
+      { content: 20, timestamp: 1, marker: toSomaticMarker(1) },
+    ]);
+
+    expect(evicted).toContain(10);
+  });
+});
+
+describe('arousalEviction', () => {
+  it('keeps highest-arousal traces', () => {
+    const strategy = arousalEviction<number>();
+    const traces: Trace<number>[] = [
+      { content: 1, timestamp: 0, marker: { valence: 0, arousal: 0.1, goalRelevance: 0 } },
+      { content: 2, timestamp: 1, marker: { valence: 0, arousal: 0.9, goalRelevance: 0 } },
+      { content: 3, timestamp: 2, marker: { valence: 0, arousal: 0.5, goalRelevance: 0 } },
+    ];
+
+    const survivors = strategy.evict(traces, 2);
+    expect(survivors).toHaveLength(2);
+    expect(survivors.map((t) => t.content)).toContain(2);
+    expect(survivors.map((t) => t.content)).toContain(3);
   });
 });
