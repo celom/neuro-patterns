@@ -241,7 +241,7 @@ export function salienceSegmentation<T>(
       let group: Trace<T>[] = [sorted[0]];
 
       for (let i = 1; i < sorted.length; i++) {
-        if (sorted[i].priority >= threshold) {
+        if (sorted[i].marker.arousal >= threshold) {
           episodes.push(groupToEpisode(group, aggregate));
           group = [sorted[i]];
         } else {
@@ -261,7 +261,7 @@ function groupToEpisode<T>(
 ): Episode<T> {
   const content = aggregate(group.map((t) => t.content));
   const avgPriority =
-    group.reduce((s, t) => s + t.priority, 0) / group.length;
+    group.reduce((s, t) => s + t.marker.arousal, 0) / group.length;
   return {
     id: nextEpisodeId(),
     content,
@@ -439,7 +439,7 @@ export interface NarrativeConsolidationConfig<T> {
  */
 export function narrativeAsConsolidationTarget<T>(
   config: NarrativeConsolidationConfig<T>
-): { consolidate(batch: T[]): void } {
+): { consolidate(batch: Trace<T>[]): void } {
   return {
     consolidate(): void {
       const state = config.narrative.reconstruct();

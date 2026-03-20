@@ -345,8 +345,8 @@ describe('Counterfactual Engine', () => {
     const traces = outcomesAsTraces(outcomes, 0.1);
 
     expect(traces.length).toBe(2);
-    expect(traces[0].priority).toBeGreaterThan(traces[1].priority);
-    expect(traces[0].priority).toBeCloseTo(100 * 0.1, 5);
+    expect(traces[0].marker.arousal).toBeGreaterThan(traces[1].marker.arousal);
+    expect(traces[0].marker.arousal).toBeCloseTo(100 * 0.1, 5);
   });
 
   // 18. Composition: Memory Consolidation traces as simulation substrate

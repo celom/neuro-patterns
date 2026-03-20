@@ -24,6 +24,7 @@ import {
   type ConsolidationTarget,
   type ExperienceBuffer,
   type ConsolidationLoop,
+  type Trace,
 } from './memory-consolidation.js';
 import {
   createObserver,
@@ -211,9 +212,9 @@ function createPredictiveConsolidationTarget(
   hierarchy: PredictiveHierarchy<number>
 ): ConsolidationTarget<number> {
   return {
-    consolidate(batch: number[]): void {
-      for (const value of batch) {
-        hierarchy.process(value);
+    consolidate(batch: Trace<number>[]): void {
+      for (const t of batch) {
+        hierarchy.process(t.content);
       }
     },
   };
@@ -636,7 +637,7 @@ describe('Evolving Student Assistant — Temporal Evolution', () => {
     // Feed outcomes as traces into buffer for potential future consolidation
     const traces = outcomesAsTraces(outcomes, 0.5);
     for (const t of traces) {
-      sys.buffer.encode(t.content, t.priority);
+      sys.buffer.encode(t.content, t.marker);
     }
   });
 

@@ -1,6 +1,6 @@
 import type { NeuralPattern } from './neural-pattern.js';
 import type { PredictiveLayer } from './predictive-loop.js';
-import type { Trace } from './memory-consolidation.js';
+import { toSomaticMarker, type Trace } from './memory-consolidation.js';
 import type { Episode } from './narrative-self.js';
 
 // ---------------------------------------------------------------------------
@@ -334,7 +334,7 @@ export function outcomesAsTraces<T>(
   return outcomes.map((outcome, i) => ({
     content: outcome.simulatedOutcome,
     timestamp: now + i,
-    priority: outcome.contrastiveValue * scaleFactor,
+    marker: toSomaticMarker(outcome.contrastiveValue * scaleFactor),
   }));
 }
 
