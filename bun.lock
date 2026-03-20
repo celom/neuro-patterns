@@ -60,6 +60,13 @@
         "ws": "^8.19.0",
       },
     },
+    "packages/cognitive-loop": {
+      "name": "@neuro-patterns/cognitive-loop",
+      "version": "0.0.1",
+      "dependencies": {
+        "@neuro-patterns/neuro-patterns": "*",
+      },
+    },
     "packages/demo-forex": {
       "name": "@neuro-patterns/demo-forex",
       "version": "0.0.1",
@@ -509,6 +516,8 @@
     "@napi-rs/nice-win32-x64-msvc": ["@napi-rs/nice-win32-x64-msvc@1.1.1", "", { "os": "win32", "cpu": "x64" }, "sha512-vB+4G/jBQCAh0jelMTY3+kgFy00Hlx2f2/1zjMoH821IbplbWZOkLiTYXQkygNTzQJTq5cvwBDgn2ppHD+bglQ=="],
 
     "@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@0.2.4", "", { "dependencies": { "@emnapi/core": "^1.1.0", "@emnapi/runtime": "^1.1.0", "@tybys/wasm-util": "^0.9.0" } }, "sha512-9zESzOO5aDByvhIAsOy9TbpZ0Ur2AJbUI7UT73kcUTS2mxAMHOBaa1st/jAymNoCtvrit99kkzT1FZuXVcgfIQ=="],
+
+    "@neuro-patterns/cognitive-loop": ["@neuro-patterns/cognitive-loop@workspace:packages/cognitive-loop"],
 
     "@neuro-patterns/demo-forex": ["@neuro-patterns/demo-forex@workspace:packages/demo-forex"],
 

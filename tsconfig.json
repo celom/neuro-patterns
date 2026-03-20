@@ -20,6 +20,12 @@
     },
     {
       "path": "./packages/demo-forex"
+    },
+    {
+      "path": "./packages/cognitive-loop"
+    },
+    {
+      "path": "./packages/demo-vigil"
     }
   ]
 }
