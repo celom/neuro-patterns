@@ -1,0 +1,458 @@
+import {
+  createWorkspace,
+  createPredictiveHierarchy,
+  createPandemonium,
+  winnerTakeAll,
+  createExperienceBuffer,
+  createConsolidationLoop,
+  createDialController,
+  createDefaultDialConfig,
+} from '@neuro-patterns/neuro-patterns';
+import type {
+  PredictiveLayer,
+  Pandemonium,
+  AfferentTransducer,
+  AppraisalSignals,
+} from '@neuro-patterns/neuro-patterns';
+import { createTopology } from './topology.js';
+import { createCognitiveLoop } from './cognitive-loop.js';
+import type { DomainAdapter } from './domain-adapter.js';
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function numericLayer(multiplier: number): PredictiveLayer<number> {
+  let model = multiplier;
+  return {
+    predict(context: number): number {
+      return context * model;
+    },
+    computeError(prediction: number, actual: number): number {
+      return actual - prediction;
+    },
+    update(error: number): void {
+      model += error * 0.1;
+    },
+    state(): number {
+      return model;
+    },
+  };
+}
+
+function countingAdapter(): DomainAdapter<number> & {
+  inputs: number[];
+  outputs: number[];
+} {
+  let counter = 0;
+  const inputs: number[] = [];
+  const outputs: number[] = [];
+  return {
+    inputs,
+    outputs,
+    perceive(): number {
+      const v = ++counter;
+      inputs.push(v);
+      return v;
+    },
+    act(action: number): void {
+      outputs.push(action);
+    },
+  };
+}
+
+function fixedAdapter(value: number): DomainAdapter<number> & { outputs: number[] } {
+  const outputs: number[] = [];
+  return {
+    outputs,
+    perceive: () => value,
+    act: (action: number) => outputs.push(action),
+  };
+}
+
+/** Pandemonium that returns no bids — nothing survives inhibition. */
+function emptyPandemonium(): Pandemonium<number, number> {
+  return {
+    compete: () => [],
+    competeWithTrace: () => ({
+      rawBids: [],
+      selected: [],
+      suppressed: [],
+    }),
+  };
+}
+
+/** Transducer that produces drives with known salience. */
+function transducerWithSalience(salience: number): AfferentTransducer<number> {
+  return {
+    transduce(): AppraisalSignals {
+      return {
+        drives: [
+          { channel: 'dopamine', magnitude: 0.3, mode: 'phasic', source: 'test' },
+        ],
+        salience,
+        demonModifiers: {},
+        appraisalErrors: [],
+      };
+    },
+    get lastDrafts() {
+      return [];
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Action selection priority chain
+// ---------------------------------------------------------------------------
+
+describe('action selection priority chain', () => {
+  it('action is the broadcast winner when workspace ignites', () => {
+    const adapter = fixedAdapter(5);
+    // Demon produces output=50, strength=0.9 — will win workspace
+    const pandemonium = createPandemonium<number, number>(
+      [{ evaluate: (n: number) => ({ output: n * 10, strength: 0.9 }) }],
+      winnerTakeAll(),
+    );
+    const workspace = createWorkspace<number>();
+
+    const loop = createCognitiveLoop(
+      createTopology(adapter)
+        .withCompetition(pandemonium)
+        .withWorkspace(workspace)
+        .build(),
+    );
+
+    const trace = loop.tick();
+
+    // Broadcast winner (50 or 5 depending on salience) becomes the action
+    expect(trace.broadcast).not.toBeNull();
+    expect(trace.action).toBe(trace.broadcast!.content);
+    expect(adapter.outputs[0]).toBe(trace.action);
+  });
+
+  it('action falls back to competition bid when no broadcast', () => {
+    const adapter = fixedAdapter(5);
+    // Demon produces output=50 — but no workspace to broadcast through
+    const pandemonium = createPandemonium<number, number>(
+      [{ evaluate: (n: number) => ({ output: n * 10, strength: 0.9 }) }],
+      winnerTakeAll(),
+    );
+    // Default workspace ignite() returns null — no broadcast
+
+    const loop = createCognitiveLoop(
+      createTopology(adapter)
+        .withCompetition(pandemonium)
+        .build(),
+    );
+
+    const trace = loop.tick();
+
+    expect(trace.broadcast).toBeNull();
+    expect(trace.action).toBe(50);
+  });
+
+  it('action falls back to prediction when no competition bids', () => {
+    const adapter = fixedAdapter(5);
+    // Prediction: layer with multiplier 3 predicts 5*3=15
+    const hierarchy = createPredictiveHierarchy([numericLayer(3.0)]);
+
+    const loop = createCognitiveLoop(
+      createTopology(adapter)
+        .withCompetition(emptyPandemonium())
+        .withPrediction(hierarchy)
+        .build(),
+    );
+
+    const trace = loop.tick();
+
+    expect(trace.broadcast).toBeNull();
+    expect(trace.competitionTrace!.selected).toHaveLength(0);
+    expect(trace.action).toBe(trace.prediction);
+    expect(trace.action).not.toBe(5); // not the raw percept
+  });
+
+  it('action falls back to raw percept when nothing else fires', () => {
+    const adapter = fixedAdapter(5);
+    // No competition bids, prediction = percept (noop hierarchy)
+
+    const loop = createCognitiveLoop(
+      createTopology(adapter)
+        .withCompetition(emptyPandemonium())
+        .build(),
+    );
+
+    const trace = loop.tick();
+
+    expect(trace.broadcast).toBeNull();
+    expect(trace.competitionTrace!.selected).toHaveLength(0);
+    expect(trace.action).toBe(5);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Perceive / act cycle
+// ---------------------------------------------------------------------------
+
+describe('perceive-act cycle', () => {
+  it('perceives sequentially and enacts each action', () => {
+    const adapter = countingAdapter();
+    const loop = createCognitiveLoop(createTopology(adapter).build());
+
+    const traces = loop.run(3);
+
+    expect(adapter.inputs).toEqual([1, 2, 3]);
+    expect(adapter.outputs).toHaveLength(3);
+    // Each action was enacted exactly once per tick
+    traces.forEach((t, i) => {
+      expect(adapter.outputs[i]).toBe(t.action);
+    });
+  });
+
+  it('tracks tick count correctly across runs', () => {
+    const adapter = countingAdapter();
+    const loop = createCognitiveLoop(createTopology(adapter).build());
+
+    expect(loop.tickCount).toBe(0);
+    loop.tick();
+    expect(loop.tickCount).toBe(1);
+    loop.run(4);
+    expect(loop.tickCount).toBe(5);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Transducer drives flow into dial
+// ---------------------------------------------------------------------------
+
+describe('transducer-to-dial flow', () => {
+  it('transducer drives are applied to dial state each tick', () => {
+    const adapter = fixedAdapter(5);
+    const dial = createDialController(createDefaultDialConfig());
+    const transducer = transducerWithSalience(0.8);
+
+    const loop = createCognitiveLoop(
+      createTopology(adapter)
+        .withDial(dial)
+        .withTransducer(transducer)
+        .build(),
+    );
+
+    const trace = loop.tick();
+
+    // Dial state should be captured in trace
+    expect(trace.modulatorState).toBeDefined();
+    expect(trace.modulatorState!['dopamine']).toBeDefined();
+    // Phasic drive was applied — dopamine phasic should be non-zero
+    // (the transducer emits a phasic dopamine drive of magnitude 0.3)
+    expect(trace.modulatorState!['dopamine'].phasic).not.toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Competition + broadcast
+// ---------------------------------------------------------------------------
+
+describe('competition and broadcast', () => {
+  it('highest-strength demon wins workspace broadcast', () => {
+    const adapter = fixedAdapter(5);
+    const pandemonium = createPandemonium<number, number>(
+      [
+        { evaluate: (n: number) => ({ output: n * 10, strength: 0.9 }) },
+        { evaluate: (n: number) => ({ output: n * 100, strength: 0.3 }) },
+      ],
+      winnerTakeAll(),
+    );
+    const workspace = createWorkspace<number>();
+
+    const loop = createCognitiveLoop(
+      createTopology(adapter)
+        .withCompetition(pandemonium)
+        .withWorkspace(workspace)
+        .build(),
+    );
+
+    const trace = loop.tick();
+
+    expect(trace.competitionTrace!.selected).toHaveLength(1);
+    expect(trace.competitionTrace!.selected[0].output).toBe(50);
+    expect(trace.competitionTrace!.suppressed).toHaveLength(1);
+    expect(trace.competitionTrace!.suppressed[0].output).toBe(500);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Consolidation across ticks
+// ---------------------------------------------------------------------------
+
+describe('memory consolidation', () => {
+  it('accumulates percepts in buffer across ticks', () => {
+    const adapter = countingAdapter();
+    const buffer = createExperienceBuffer<number>(10);
+    const consolidated: number[][] = [];
+
+    const loop = createCognitiveLoop(
+      createTopology(adapter)
+        .withConsolidation(
+          createConsolidationLoop(
+            buffer,
+            { select: (traces) => traces.slice(0, 5) },
+            { consolidate: (batch) => consolidated.push(batch.map(t => t.content)) },
+          ),
+        )
+        .build(),
+    );
+
+    loop.run(3);
+
+    // Buffer should have 3 entries (one percept per tick)
+    expect(buffer.size).toBe(3);
+    // Consolidation target was called each tick with replayed traces
+    expect(consolidated).toHaveLength(3);
+    // First tick: 1 trace replayed. Second: 2. Third: 3.
+    expect(consolidated[0]).toEqual([1]);
+    expect(consolidated[1]).toEqual([1, 2]);
+    expect(consolidated[2]).toEqual([1, 2, 3]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tick isolation
+// ---------------------------------------------------------------------------
+
+describe('tick isolation', () => {
+  it('signals from one tick do not leak into the next', () => {
+    const adapter = countingAdapter();
+    const loop = createCognitiveLoop(createTopology(adapter).build());
+
+    const trace1 = loop.tick();
+    const trace2 = loop.tick();
+
+    // Each trace has its own signals — no accumulation
+    // Both ticks should have similar signal counts (same topology)
+    expect(trace1.signals.length).toBe(trace2.signals.length);
+
+    // Percepts are different — proves signals aren't reused
+    const perceiveSignals1 = trace1.signals.filter(
+      (s) => s.stage === 'perceive',
+    );
+    const perceiveSignals2 = trace2.signals.filter(
+      (s) => s.stage === 'perceive',
+    );
+    expect(perceiveSignals1[0].content).toBe(1);
+    expect(perceiveSignals2[0].content).toBe(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// onTick callback
+// ---------------------------------------------------------------------------
+
+describe('onTick callback', () => {
+  it('receives trace with correct percept and action data', () => {
+    const adapter = countingAdapter();
+    const received: Array<{ tick: number; percept: number; action: number }> = [];
+
+    const loop = createCognitiveLoop(
+      createTopology(adapter)
+        .withOnTick((t) =>
+          received.push({
+            tick: t.tickNumber,
+            percept: t.percept,
+            action: t.action,
+          }),
+        )
+        .build(),
+    );
+
+    loop.run(3);
+
+    expect(received).toHaveLength(3);
+    expect(received[0]).toEqual({ tick: 0, percept: 1, action: 1 });
+    expect(received[1]).toEqual({ tick: 1, percept: 2, action: 2 });
+    expect(received[2]).toEqual({ tick: 2, percept: 3, action: 3 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Topology builder
+// ---------------------------------------------------------------------------
+
+describe('topology builder', () => {
+  it('fills all pattern slots with defaults when only adapter is provided', () => {
+    const adapter = countingAdapter();
+    const topology = createTopology(adapter).build();
+
+    // Loop runs without errors — all slots have working defaults
+    const loop = createCognitiveLoop(topology);
+    const trace = loop.tick();
+
+    expect(trace.percept).toBe(1);
+    expect(trace.action).toBeDefined();
+  });
+
+  it('overrides specific patterns while keeping other defaults', () => {
+    const adapter = fixedAdapter(5);
+    const workspace = createWorkspace<number>();
+    const topology = createTopology(adapter)
+      .withWorkspace(workspace)
+      .build();
+
+    expect(topology.workspace).toBe(workspace);
+
+    // Loop still runs — other slots are defaults
+    const loop = createCognitiveLoop(topology);
+    const trace = loop.tick();
+    expect(trace.percept).toBe(5);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Multi-pattern composition
+// ---------------------------------------------------------------------------
+
+describe('multi-pattern composition', () => {
+  it('prediction + competition + workspace + consolidation compose in one loop', () => {
+    const adapter = countingAdapter();
+    const buffer = createExperienceBuffer<number>(10);
+
+    const loop = createCognitiveLoop(
+      createTopology(adapter)
+        .withPrediction(createPredictiveHierarchy([numericLayer(2.0)]))
+        .withCompetition(
+          createPandemonium<number, number>(
+            [
+              { evaluate: (n: number) => ({ output: n + 100, strength: 0.7 }) },
+              { evaluate: (n: number) => ({ output: n + 200, strength: 0.4 }) },
+            ],
+            winnerTakeAll(),
+          ),
+        )
+        .withWorkspace(createWorkspace())
+        .withConsolidation(
+          createConsolidationLoop(
+            buffer,
+            { select: (traces) => [...traces] },
+            { consolidate: () => { /* absorb */ } },
+          ),
+        )
+        .build(),
+    );
+
+    const traces = loop.run(3);
+
+    // All 4 patterns contributed to each tick
+    traces.forEach((t) => {
+      // Prediction ran
+      expect(t.prediction).toBeDefined();
+      // Competition ran — winner is input+100 (strength 0.7 > 0.4)
+      expect(t.competitionTrace!.selected[0].output).toBe(t.percept + 100);
+      // Workspace broadcast fired
+      expect(t.broadcast).not.toBeNull();
+      // Action came from broadcast
+      expect(t.action).toBe(t.broadcast!.content);
+    });
+
+    // Buffer accumulated across all ticks
+    expect(buffer.size).toBe(3);
+  });
+});
