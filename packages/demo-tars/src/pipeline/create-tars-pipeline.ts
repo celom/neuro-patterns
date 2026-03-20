@@ -31,6 +31,7 @@ import {
   prioritizedReplay,
   type ExperienceBuffer,
   type ConsolidationLoop,
+  type Trace,
 } from '@neuro-patterns/neuro-patterns';
 import {
   createPredictiveHierarchy,
@@ -232,9 +233,9 @@ export function createTarsPipeline(): TarsPipeline {
     buffer,
     prioritizedReplay(10),
     {
-      consolidate(batch: number[]): void {
-        for (const value of batch) {
-          hierarchy.process(value);
+      consolidate(batch: Trace<number>[]): void {
+        for (const t of batch) {
+          hierarchy.process(t.content);
         }
       },
     }

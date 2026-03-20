@@ -13,6 +13,10 @@ export default defineConfig(() => ({
         import.meta.dirname,
         '../neuro-patterns/src/index.ts',
       ),
+      '@neuro-patterns/cognitive-loop': path.resolve(
+        import.meta.dirname,
+        '../cognitive-loop/src/index.ts',
+      ),
     },
   },
   server: {

@@ -37,6 +37,65 @@ export function Sidebar() {
             </li>
           ))}
         </ul>
+
+        <div className="border-t border-border-subtle mt-3 pt-3">
+          <p className="px-3 py-1 text-xs text-text-muted font-medium uppercase tracking-wider">
+            Cognitive Loop
+          </p>
+          <ul className="space-y-0.5 mt-1">
+            <li>
+              <NavLink
+                to="/cognitive-loop"
+                className={({ isActive }) =>
+                  `flex items-center gap-2.5 px-3 py-2 rounded-md text-sm transition-colors ${
+                    isActive
+                      ? 'bg-axon-700/20 text-axon-300 font-medium'
+                      : 'text-text-secondary hover:bg-surface-overlay hover:text-text-primary'
+                  }`
+                }
+              >
+                <span className="text-xs text-text-muted font-mono w-5 text-right shrink-0">
+                  T
+                </span>
+                <span className="truncate">Tick Trace</span>
+              </NavLink>
+            </li>
+            <li>
+              <NavLink
+                to="/ablation"
+                className={({ isActive }) =>
+                  `flex items-center gap-2.5 px-3 py-2 rounded-md text-sm transition-colors ${
+                    isActive
+                      ? 'bg-synapse-700/20 text-synapse-300 font-medium'
+                      : 'text-text-secondary hover:bg-surface-overlay hover:text-text-primary'
+                  }`
+                }
+              >
+                <span className="text-xs text-text-muted font-mono w-5 text-right shrink-0">
+                  A
+                </span>
+                <span className="truncate">Ablation Study</span>
+              </NavLink>
+            </li>
+            <li>
+              <NavLink
+                to="/market-pulse"
+                className={({ isActive }) =>
+                  `flex items-center gap-2.5 px-3 py-2 rounded-md text-sm transition-colors ${
+                    isActive
+                      ? 'bg-synapse-700/20 text-synapse-300 font-medium'
+                      : 'text-text-secondary hover:bg-surface-overlay hover:text-text-primary'
+                  }`
+                }
+              >
+                <span className="text-xs text-text-muted font-mono w-5 text-right shrink-0">
+                  M
+                </span>
+                <span className="truncate">Market Pulse</span>
+              </NavLink>
+            </li>
+          </ul>
+        </div>
       </nav>
     </aside>
   );

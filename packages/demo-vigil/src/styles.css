@@ -1,0 +1,199 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --bg-deep: #050a0f;
+    --bg-surface: #0a1628;
+    --bg-elevated: #0f1d33;
+    --border-dim: rgba(0, 255, 136, 0.06);
+    --border-glow: rgba(0, 255, 136, 0.15);
+
+    --phosphor: #00ff88;
+    --phosphor-dim: rgba(0, 255, 136, 0.4);
+    --teal: #4ecdc4;
+    --amber: #ffa726;
+    --danger: #ff4757;
+    --fault: #c56cf0;
+    --text: #c8d6e5;
+    --text-dim: #3d5a73;
+    --text-faint: #1e3348;
+
+    --font-display: 'Oxanium', system-ui, sans-serif;
+    --font-data: 'Share Tech Mono', 'Courier New', monospace;
+
+    --radius: 4px;
+    --glow-sm: 0 0 6px rgba(0, 255, 136, 0.15);
+    --glow-md: 0 0 12px rgba(0, 255, 136, 0.2);
+    --glow-lg: 0 0 24px rgba(0, 255, 136, 0.25);
+  }
+
+  * {
+    border-color: var(--border-dim);
+  }
+
+  body {
+    background-color: var(--bg-deep);
+    color: var(--text);
+    font-family: var(--font-display);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow: hidden;
+  }
+
+  /* Grain overlay */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 9999;
+    opacity: 0.035;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+    background-size: 256px 256px;
+  }
+}
+
+@layer components {
+  .panel {
+    background: linear-gradient(135deg, var(--bg-surface) 0%, rgba(10, 22, 40, 0.7) 100%);
+    border: 1px solid var(--border-dim);
+    border-radius: var(--radius);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .panel::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius);
+    pointer-events: none;
+    background: linear-gradient(
+      180deg,
+      rgba(0, 255, 136, 0.02) 0%,
+      transparent 30%
+    );
+  }
+
+  .panel-header {
+    font-family: var(--font-display);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--phosphor-dim);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .panel-header::before {
+    content: '';
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--phosphor);
+    box-shadow: var(--glow-sm);
+    flex-shrink: 0;
+  }
+
+  .data-value {
+    font-family: var(--font-data);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .label {
+    font-family: var(--font-display);
+    font-size: 9px;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+
+  /* Status LED */
+  .led {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .led-green {
+    background: var(--phosphor);
+    box-shadow: var(--glow-sm);
+  }
+
+  .led-amber {
+    background: var(--amber);
+    box-shadow: 0 0 6px rgba(255, 167, 38, 0.3);
+  }
+
+  .led-red {
+    background: var(--danger);
+    box-shadow: 0 0 6px rgba(255, 71, 87, 0.3);
+  }
+
+  .led-purple {
+    background: var(--fault);
+    box-shadow: 0 0 6px rgba(197, 108, 240, 0.3);
+  }
+
+  /* Scrollbar */
+  .custom-scroll::-webkit-scrollbar {
+    width: 3px;
+  }
+
+  .custom-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .custom-scroll::-webkit-scrollbar-thumb {
+    background: var(--text-faint);
+    border-radius: 2px;
+  }
+}
+
+@layer utilities {
+  .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-data {
+    font-family: var(--font-data);
+  }
+
+  @keyframes pulse-glow {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+  }
+
+  @keyframes scan {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(100%); }
+  }
+
+  @keyframes fade-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0; }
+  }
+
+  .animate-pulse-glow {
+    animation: pulse-glow 2s ease-in-out infinite;
+  }
+
+  .animate-fade-in {
+    animation: fade-in 0.3s ease-out;
+  }
+
+  .animate-blink {
+    animation: blink 1s step-end infinite;
+  }
+}

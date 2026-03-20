@@ -31,6 +31,7 @@ import {
   type ExperienceBuffer,
   type ConsolidationLoop,
   type ConsolidationTarget,
+  type Trace,
 } from '@neuro-patterns/neuro-patterns';
 import {
   createPredictiveHierarchy,
@@ -368,9 +369,9 @@ export function createTriagePipeline(): TriagePipeline {
 
   // Consolidation target feeds replayed scores through the predictor
   const consolidationTarget: ConsolidationTarget<number> = {
-    consolidate(batch: number[]): void {
-      for (const value of batch) {
-        hierarchy.process(value);
+    consolidate(batch: Trace<number>[]): void {
+      for (const t of batch) {
+        hierarchy.process(t.content);
       }
     },
   };
