@@ -5,7 +5,7 @@ import { SignalBusViz } from '../components/cognitive-loop/signal-bus-viz';
 
 export function MarketPulsePage() {
   const [apiKey, setApiKey] = useState(
-    () => (import.meta as Record<string, Record<string, string>>).env?.VITE_FINNHUB_API_KEY ?? '',
+    () => (import.meta as unknown as Record<string, Record<string, string>>).env?.VITE_FINNHUB_API_KEY ?? '',
   );
   const [symbol, setSymbol] = useState('OANDA:EUR_USD');
   const { traces, connected, error, latestPrice, tickCount, trader, start, stop, downloadLog } =

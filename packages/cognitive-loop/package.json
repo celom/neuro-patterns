@@ -16,6 +16,6 @@
     }
   },
   "dependencies": {
-    "@celom/neuro-patterns": "latest"
+    "@celom/neuro-patterns": "workspace:*"
   }
 }

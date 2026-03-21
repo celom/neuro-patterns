@@ -271,9 +271,9 @@ export function createHalPipeline(): HalPipeline {
     buffer,
     prioritizedReplay(10),
     {
-      consolidate(batch: number[]): void {
-        for (const value of batch) {
-          hierarchy.process(value);
+      consolidate(batch): void {
+        for (const trace of batch) {
+          hierarchy.process(trace.content);
         }
       },
     }

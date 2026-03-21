@@ -60,7 +60,7 @@
       "name": "@celom/cognitive-loop",
       "version": "0.0.1",
       "dependencies": {
-        "@celom/neuro-patterns": "latest",
+        "@celom/neuro-patterns": "workspace:*",
       },
     },
     "packages/demo-hal": {
@@ -2364,8 +2364,6 @@
     "@babel/preset-env/babel-plugin-polyfill-corejs3": ["babel-plugin-polyfill-corejs3@0.14.0", "", { "dependencies": { "@babel/helper-define-polyfill-provider": "^0.6.6", "core-js-compat": "^3.48.0" }, "peerDependencies": { "@babel/core": "^7.4.0 || ^8.0.0-0 <8.0.0" } }, "sha512-AvDcMxJ34W4Wgy4KBIIePQTAOP1Ie2WFwkQp3dB7FQ/f0lI5+nM96zUnYEOE1P9sEg0es5VCP0HxiWu5fUHZAQ=="],
 
     "@babel/preset-env/semver": ["semver@6.3.1", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-BR7VvDCVHO+q2xBEWskxS6DJE1qRnb7DxzUrogb71CWoSficBxYsiAGd+Kl0mmq/MprG9yArRkyrQxTO6XjMzA=="],
-
-    "@celom/cognitive-loop/@celom/neuro-patterns": ["@celom/neuro-patterns@0.0.1", "", {}, "sha512-DcJZ3WSbP2upXFZXFVFkg4SOIedITtpBiA2GwR0OkEma5RRgjLo8gdcDdlMdKKkgt+OqXNmzj4zGdPKFq1hR7g=="],
 
     "@eslint-community/eslint-utils/eslint-visitor-keys": ["eslint-visitor-keys@3.4.3", "", {}, "sha512-wpc+LXeiyiisxPlEkUzU6svyS1frIO3Mgxj1fdy7Pm8Ygzguax2N3Fa/D/ag1WqbOprdI+uY6wMUl8/a2G+iag=="],
 

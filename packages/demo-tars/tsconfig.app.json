@@ -15,7 +15,7 @@
     "module": "esnext",
     "moduleResolution": "bundler",
     "paths": {
-      "@neuro-patterns/neuro-patterns": ["../neuro-patterns/src/index.ts"]
+      "@neuro-patterns/neuro-patterns": ["../neuro-patterns/dist/index.d.ts"]
     }
   },
   "exclude": [

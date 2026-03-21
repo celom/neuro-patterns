@@ -15,8 +15,8 @@
     "module": "esnext",
     "moduleResolution": "bundler",
     "paths": {
-      "@neuro-patterns/neuro-patterns": ["../neuro-patterns/src/index.ts"],
-      "@neuro-patterns/cognitive-loop": ["../cognitive-loop/src/index.ts"]
+      "@neuro-patterns/neuro-patterns": ["../neuro-patterns/dist/index.d.ts"],
+      "@neuro-patterns/cognitive-loop": ["../cognitive-loop/dist/index.d.ts"]
     }
   },
   "exclude": [
