@@ -1,6 +1,6 @@
 {
   "name": "@celom/neuro-patterns",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Neuroscience-inspired design patterns for composable cognitive architectures",
   "license": "Apache-2.0",
   "type": "module",
