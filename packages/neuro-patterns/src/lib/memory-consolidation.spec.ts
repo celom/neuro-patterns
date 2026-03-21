@@ -564,7 +564,7 @@ describe('createGatedTarget', () => {
       },
     };
 
-    const inner: ConsolidationTarget<number> = { consolidate() {} };
+    const inner: ConsolidationTarget<number> = { consolidate() { /* noop */ } };
     const gated = createGatedTarget(inner, mockGate(0.0), mockDialState, {
       threshold: 0.3,
       hotCapacity: 1,

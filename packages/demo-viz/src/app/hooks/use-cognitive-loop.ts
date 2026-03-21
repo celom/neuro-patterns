@@ -58,7 +58,7 @@ export function useCognitiveLoop(ticks = 20) {
         createConsolidationLoop(
           createExperienceBuffer<number>(50),
           { select: (t) => [...t] },
-          { consolidate: () => {} },
+          { consolidate: () => { /* noop */ } },
         ),
       )
       .build();

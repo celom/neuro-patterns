@@ -743,7 +743,7 @@ export function useMarketPulse(maxTraces = 100): MarketPulseState {
           createConsolidationLoop(
             createExperienceBuffer<number>(200),
             sequentialReplay(10),
-            { consolidate: () => {} },
+            { consolidate: () => { /* noop */ } },
           ),
         )
         .build(),

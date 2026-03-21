@@ -3,7 +3,6 @@ import { useAblationStudy } from '../hooks/use-ablation-study';
 import { ComparisonTable } from '../components/ablation/comparison-table';
 import { MetricBars } from '../components/ablation/metric-bars';
 import { TraceDetail } from '../components/ablation/trace-detail';
-import type { AblationComparison } from '@neuro-patterns/cognitive-loop';
 
 export function AblationPage() {
   const { study } = useAblationStudy(20);

@@ -164,7 +164,7 @@ function buildAndRun<T>(
 
 function wrapAdapter<T>(
   config: AblationConfig<T>,
-  ticks: number,
+  _ticks: number,
 ): DomainAdapter<T> {
   if (config.inputSequence) {
     let index = 0;

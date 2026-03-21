@@ -67,7 +67,7 @@ export function useAblationStudy(ticks = 20) {
         createConsolidationLoop(
           createExperienceBuffer<number>(50),
           { select: (t) => [...t] },
-          { consolidate: () => {} },
+          { consolidate: () => { /* noop */ } },
         ),
     };
 
@@ -76,7 +76,7 @@ export function useAblationStudy(ticks = 20) {
         counter = 0;
         return {
           perceive: () => ++counter,
-          act: () => {},
+          act: () => { /* noop */ },
         };
       },
       patterns,
