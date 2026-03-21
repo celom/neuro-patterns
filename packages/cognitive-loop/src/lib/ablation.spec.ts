@@ -1,26 +1,26 @@
-import {
-  createWorkspace,
-  createPredictiveHierarchy,
-  createPandemonium,
-  winnerTakeAll,
-  createExperienceBuffer,
-  createConsolidationLoop,
-  createDialController,
-  createDefaultDialConfig,
-} from '@neuro-patterns/neuro-patterns';
 import type {
-  PredictiveLayer,
   AfferentTransducer,
   AppraisalSignals,
-} from '@neuro-patterns/neuro-patterns';
-import type { DomainAdapter } from './domain-adapter.js';
+  PredictiveLayer,
+} from '@celom/neuro-patterns';
 import {
-  runAblationStudy,
+  createConsolidationLoop,
+  createDefaultDialConfig,
+  createDialController,
+  createExperienceBuffer,
+  createPandemonium,
+  createPredictiveHierarchy,
+  createWorkspace,
+  winnerTakeAll,
+} from '@celom/neuro-patterns';
+import {
   ALL_SLOTS,
+  runAblationStudy,
   type AblationConfig,
   type PatternFactories,
   type PatternSlot,
 } from './ablation.js';
+import type { DomainAdapter } from './domain-adapter.js';
 
 // ---------------------------------------------------------------------------
 // Helpers (same as cognitive-loop.spec.ts)
@@ -31,7 +31,9 @@ function numericLayer(multiplier: number): PredictiveLayer<number> {
   return {
     predict: (ctx: number) => ctx * model,
     computeError: (pred: number, actual: number) => actual - pred,
-    update: (err: number) => { model += err * 0.1; },
+    update: (err: number) => {
+      model += err * 0.1;
+    },
     state: () => model,
   };
 }
@@ -50,13 +52,22 @@ function transducerWithSalience(salience: number): AfferentTransducer<number> {
   return {
     transduce(): AppraisalSignals {
       return {
-        drives: [{ channel: 'dopamine', magnitude: 0.3, mode: 'phasic', source: 'test' }],
+        drives: [
+          {
+            channel: 'dopamine',
+            magnitude: 0.3,
+            mode: 'phasic',
+            source: 'test',
+          },
+        ],
         salience,
         demonModifiers: {},
         appraisalErrors: [],
       };
     },
-    get lastDrafts() { return []; },
+    get lastDrafts() {
+      return [];
+    },
   };
 }
 
@@ -79,7 +90,11 @@ function numericFactories(): PatternFactories<number> {
       createConsolidationLoop(
         createExperienceBuffer<number>(50),
         { select: (traces) => [...traces] },
-        { consolidate: () => { /* absorb */ } },
+        {
+          consolidate: () => {
+            /* absorb */
+          },
+        },
       ),
   };
 }
@@ -106,9 +121,17 @@ describe('ALL_SLOTS coverage', () => {
 
   it('includes every topology builder slot', () => {
     const expected: PatternSlot[] = [
-      'transducer', 'prediction', 'competition', 'workspace',
-      'dial', 'observer', 'narrative', 'consolidation',
-      'counterfactuals', 'intentionalStance', 'repertoire',
+      'transducer',
+      'prediction',
+      'competition',
+      'workspace',
+      'dial',
+      'observer',
+      'narrative',
+      'consolidation',
+      'counterfactuals',
+      'intentionalStance',
+      'repertoire',
     ];
     for (const slot of expected) {
       expect(ALL_SLOTS).toContain(slot);
@@ -127,7 +150,9 @@ describe('runAblationStudy', () => {
 
   it('produces one ablation per active pattern slot', () => {
     const config = makeConfig();
-    const activeCount = ALL_SLOTS.filter((s) => config.patterns[s] !== undefined).length;
+    const activeCount = ALL_SLOTS.filter(
+      (s) => config.patterns[s] !== undefined,
+    ).length;
     const study = runAblationStudy(config);
 
     expect(study.ablations).toHaveLength(activeCount);
@@ -176,7 +201,9 @@ describe('metrics computation', () => {
 
   it('broadcastRate drops to 0 when workspace is removed', () => {
     const study = runAblationStudy(makeConfig());
-    const noWorkspace = study.ablations.find((a) => a.removedSlots[0] === 'workspace');
+    const noWorkspace = study.ablations.find(
+      (a) => a.removedSlots[0] === 'workspace',
+    );
     expect(noWorkspace).toBeDefined();
     expect(noWorkspace!.metrics.broadcastRate).toBe(0);
   });
@@ -189,7 +216,9 @@ describe('metrics computation', () => {
   it('actionDrift is non-zero when removing impactful pattern', () => {
     const study = runAblationStudy(makeConfig());
     // Removing competition changes action selection
-    const noCompetition = study.ablations.find((a) => a.removedSlots[0] === 'competition');
+    const noCompetition = study.ablations.find(
+      (a) => a.removedSlots[0] === 'competition',
+    );
     expect(noCompetition).toBeDefined();
     expect(noCompetition!.metrics.actionDrift).toBeGreaterThan(0);
   });
@@ -200,7 +229,9 @@ describe('metrics computation', () => {
     expect(study.baseline.metrics.meanSalience).toBeCloseTo(0.7, 1);
 
     // Without transducer, salience falls to default 0.5
-    const noTransducer = study.ablations.find((a) => a.removedSlots[0] === 'transducer');
+    const noTransducer = study.ablations.find(
+      (a) => a.removedSlots[0] === 'transducer',
+    );
     expect(noTransducer!.metrics.meanSalience).toBeCloseTo(0.5, 1);
   });
 });
@@ -234,7 +265,9 @@ describe('compare()', () => {
     const comparisons = study.compare();
 
     for (const cmp of comparisons) {
-      expect(study.ablations.some((a) => a.removedSlots[0] === cmp.slot)).toBe(true);
+      expect(study.ablations.some((a) => a.removedSlots[0] === cmp.slot)).toBe(
+        true,
+      );
     }
   });
 });
@@ -242,7 +275,9 @@ describe('compare()', () => {
 describe('inputSequence mode', () => {
   it('feeds fixed input sequence to all configs', () => {
     const seq = [10, 20, 30, 40, 50];
-    const study = runAblationStudy(makeConfig({ inputSequence: seq, ticks: 5 }));
+    const study = runAblationStudy(
+      makeConfig({ inputSequence: seq, ticks: 5 }),
+    );
 
     // All configs see the same percepts
     for (const trace of study.baseline.traces) {

@@ -29,7 +29,7 @@ import type {
   PredictiveHierarchy,
   Repertoire,
   RepertoireMember,
-} from '@neuro-patterns/neuro-patterns';
+} from '@celom/neuro-patterns';
 
 // ---------------------------------------------------------------------------
 // Helpers

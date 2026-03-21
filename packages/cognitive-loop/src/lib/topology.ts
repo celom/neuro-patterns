@@ -14,9 +14,7 @@ import type {
   PredictiveHierarchy,
   Repertoire,
   Workspace,
-} from '@neuro-patterns/neuro-patterns';
-import type { DomainAdapter } from './domain-adapter.js';
-import type { TickTrace } from './tick-trace.js';
+} from '@celom/neuro-patterns';
 import {
   noopConsolidationLoop,
   noopCounterfactualEngine,
@@ -29,6 +27,8 @@ import {
   noopRepertoire,
   noopTransducer,
 } from './defaults.js';
+import type { DomainAdapter } from './domain-adapter.js';
+import type { TickTrace } from './tick-trace.js';
 
 /**
  * Full topology of a cognitive loop — which patterns are wired in.
@@ -80,13 +80,25 @@ export interface TopologyBuilder<T> {
 }
 
 /** Create a topology builder. Only the domain adapter is required. */
-export function createTopology<T>(adapter: DomainAdapter<T>): TopologyBuilder<T> {
+export function createTopology<T>(
+  adapter: DomainAdapter<T>,
+): TopologyBuilder<T> {
   const topology: CognitiveTopology<T> = {
     adapter,
     transducer: noopTransducer<T>(),
     predictiveHierarchy: noopPredictiveHierarchy<T>(),
     pandemonium: noopPandemonium<T>(),
-    workspace: { submit() {/* no-op */}, subscribe() {/* no-op */}, ignite() { return null; } },
+    workspace: {
+      submit() {
+        /* no-op */
+      },
+      subscribe() {
+        /* no-op */
+      },
+      ignite() {
+        return null;
+      },
+    },
     dial: noopDialController(),
     observer: noopObserver<T>(),
     narrativeSelf: noopNarrativeSelf<T>(),
@@ -97,19 +109,57 @@ export function createTopology<T>(adapter: DomainAdapter<T>): TopologyBuilder<T>
   };
 
   const builder: TopologyBuilder<T> = {
-    withTransducer(t) { topology.transducer = t; return builder; },
-    withPrediction(h) { topology.predictiveHierarchy = h; return builder; },
-    withCompetition(p) { topology.pandemonium = p; return builder; },
-    withWorkspace(w) { topology.workspace = w; return builder; },
-    withDial(d) { topology.dial = d; return builder; },
-    withObserver(o) { topology.observer = o; return builder; },
-    withNarrative(n) { topology.narrativeSelf = n; return builder; },
-    withConsolidation(c) { topology.consolidationLoop = c; return builder; },
-    withCounterfactuals(e) { topology.counterfactualEngine = e; return builder; },
-    withIntentionalStance(a) { topology.intentionalStance = a; return builder; },
-    withRepertoire(r) { topology.repertoire = r; return builder; },
-    withOnTick(cb) { topology.onTick = cb; return builder; },
-    build() { return { ...topology }; },
+    withTransducer(t) {
+      topology.transducer = t;
+      return builder;
+    },
+    withPrediction(h) {
+      topology.predictiveHierarchy = h;
+      return builder;
+    },
+    withCompetition(p) {
+      topology.pandemonium = p;
+      return builder;
+    },
+    withWorkspace(w) {
+      topology.workspace = w;
+      return builder;
+    },
+    withDial(d) {
+      topology.dial = d;
+      return builder;
+    },
+    withObserver(o) {
+      topology.observer = o;
+      return builder;
+    },
+    withNarrative(n) {
+      topology.narrativeSelf = n;
+      return builder;
+    },
+    withConsolidation(c) {
+      topology.consolidationLoop = c;
+      return builder;
+    },
+    withCounterfactuals(e) {
+      topology.counterfactualEngine = e;
+      return builder;
+    },
+    withIntentionalStance(a) {
+      topology.intentionalStance = a;
+      return builder;
+    },
+    withRepertoire(r) {
+      topology.repertoire = r;
+      return builder;
+    },
+    withOnTick(cb) {
+      topology.onTick = cb;
+      return builder;
+    },
+    build() {
+      return { ...topology };
+    },
   };
 
   return builder;

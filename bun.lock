@@ -56,6 +56,13 @@
         "vitest": "^4.0.0",
       },
     },
+    "packages/cognitive-loop": {
+      "name": "@celom/cognitive-loop",
+      "version": "0.0.1",
+      "dependencies": {
+        "@celom/neuro-patterns": "latest",
+      },
+    },
     "packages/demo-hal": {
       "name": "@neuro-patterns/demo-hal",
       "version": "0.0.1",
@@ -68,12 +75,16 @@
       "name": "@neuro-patterns/demo-triage",
       "version": "0.0.1",
     },
+    "packages/demo-vigil": {
+      "name": "@neuro-patterns/demo-vigil",
+      "version": "0.0.1",
+    },
     "packages/demo-viz": {
       "name": "@neuro-patterns/demo-viz",
       "version": "0.0.1",
     },
     "packages/neuro-patterns": {
-      "name": "@neuro-patterns/neuro-patterns",
+      "name": "@celom/neuro-patterns",
       "version": "0.0.1",
     },
   },
@@ -302,6 +313,10 @@
 
     "@borewit/text-codec": ["@borewit/text-codec@0.2.1", "", {}, "sha512-k7vvKPbf7J2fZ5klGRD9AeKfUvojuZIQ3BT5u7Jfv+puwXkUBUT5PVyMDfJZpy30CBDXGMgw7fguK/lpOMBvgw=="],
 
+    "@celom/cognitive-loop": ["@celom/cognitive-loop@workspace:packages/cognitive-loop"],
+
+    "@celom/neuro-patterns": ["@celom/neuro-patterns@workspace:packages/neuro-patterns"],
+
     "@csstools/color-helpers": ["@csstools/color-helpers@6.0.1", "", {}, "sha512-NmXRccUJMk2AWA5A7e5a//3bCIMyOu2hAtdRYrhPPHjDxINuCwX1w6rnIZ4xjLcp0ayv6h8Pc3X0eJUGiAAXHQ=="],
 
     "@csstools/css-calc": ["@csstools/css-calc@3.1.1", "", { "peerDependencies": { "@csstools/css-parser-algorithms": "^4.0.0", "@csstools/css-tokenizer": "^4.0.0" } }, "sha512-HJ26Z/vmsZQqs/o3a6bgKslXGFAungXGbinULZO3eMsOyNJHeBBZfup5FiZInOghgoM4Hwnmw+OgbJCNg1wwUQ=="],
@@ -508,9 +523,9 @@
 
     "@neuro-patterns/demo-triage": ["@neuro-patterns/demo-triage@workspace:packages/demo-triage"],
 
-    "@neuro-patterns/demo-viz": ["@neuro-patterns/demo-viz@workspace:packages/demo-viz"],
+    "@neuro-patterns/demo-vigil": ["@neuro-patterns/demo-vigil@workspace:packages/demo-vigil"],
 
-    "@neuro-patterns/neuro-patterns": ["@neuro-patterns/neuro-patterns@workspace:packages/neuro-patterns"],
+    "@neuro-patterns/demo-viz": ["@neuro-patterns/demo-viz@workspace:packages/demo-viz"],
 
     "@nx/devkit": ["@nx/devkit@22.5.1", "", { "dependencies": { "@zkochan/js-yaml": "0.0.7", "ejs": "^3.1.7", "enquirer": "~2.3.6", "minimatch": "10.1.1", "semver": "^7.6.3", "tslib": "^2.3.0", "yargs-parser": "21.1.1" }, "peerDependencies": { "nx": ">= 21 <= 23 || ^22.0.0-0" } }, "sha512-1ZJ8pCB+6EWC8X6q8tfBweg92WzFAwliBhtBkOPP8Li8GQq71ulPWRdY4lDd5pH3Ea1zKqhOtBKWdOlyDPOKYA=="],
 
@@ -2349,6 +2364,8 @@
     "@babel/preset-env/babel-plugin-polyfill-corejs3": ["babel-plugin-polyfill-corejs3@0.14.0", "", { "dependencies": { "@babel/helper-define-polyfill-provider": "^0.6.6", "core-js-compat": "^3.48.0" }, "peerDependencies": { "@babel/core": "^7.4.0 || ^8.0.0-0 <8.0.0" } }, "sha512-AvDcMxJ34W4Wgy4KBIIePQTAOP1Ie2WFwkQp3dB7FQ/f0lI5+nM96zUnYEOE1P9sEg0es5VCP0HxiWu5fUHZAQ=="],
 
     "@babel/preset-env/semver": ["semver@6.3.1", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-BR7VvDCVHO+q2xBEWskxS6DJE1qRnb7DxzUrogb71CWoSficBxYsiAGd+Kl0mmq/MprG9yArRkyrQxTO6XjMzA=="],
+
+    "@celom/cognitive-loop/@celom/neuro-patterns": ["@celom/neuro-patterns@0.0.1", "", {}, "sha512-DcJZ3WSbP2upXFZXFVFkg4SOIedITtpBiA2GwR0OkEma5RRgjLo8gdcDdlMdKKkgt+OqXNmzj4zGdPKFq1hR7g=="],
 
     "@eslint-community/eslint-utils/eslint-visitor-keys": ["eslint-visitor-keys@3.4.3", "", {}, "sha512-wpc+LXeiyiisxPlEkUzU6svyS1frIO3Mgxj1fdy7Pm8Ygzguax2N3Fa/D/ag1WqbOprdI+uY6wMUl8/a2G+iag=="],
 

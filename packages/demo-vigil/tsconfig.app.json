@@ -39,12 +39,5 @@
     "eslint.config.mjs"
   ],
   "include": ["src/**/*.js", "src/**/*.jsx", "src/**/*.ts", "src/**/*.tsx"],
-  "references": [
-    {
-      "path": "../neuro-patterns/tsconfig.lib.json"
-    },
-    {
-      "path": "../cognitive-loop/tsconfig.lib.json"
-    }
-  ]
+  "references": []
 }

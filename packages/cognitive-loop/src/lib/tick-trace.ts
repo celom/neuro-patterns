@@ -2,7 +2,6 @@
 // Tick Trace — full inspectable record of one cognitive cycle
 // ---------------------------------------------------------------------------
 
-import type { Signal } from './signal.js';
 import type {
   AppraisalSignals,
   Broadcast,
@@ -12,7 +11,8 @@ import type {
   ModulatorChannel,
   ModulatorState,
   NarrativeState,
-} from '@neuro-patterns/neuro-patterns';
+} from '@celom/neuro-patterns';
+import type { Signal } from './signal.js';
 
 /**
  * Complete trace of one cognitive tick.

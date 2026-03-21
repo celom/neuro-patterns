@@ -19,11 +19,11 @@ import type {
   PredictiveHierarchy,
   Repertoire,
   Workspace,
-} from '@neuro-patterns/neuro-patterns';
+} from '@celom/neuro-patterns';
+import { createCognitiveLoop } from './cognitive-loop.js';
 import type { DomainAdapter } from './domain-adapter.js';
 import type { TickTrace } from './tick-trace.js';
 import { createTopology } from './topology.js';
-import { createCognitiveLoop } from './cognitive-loop.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -148,7 +148,10 @@ function buildAndRun<T>(
   if (includeSlots.has('counterfactuals') && config.patterns.counterfactuals) {
     builder.withCounterfactuals(config.patterns.counterfactuals());
   }
-  if (includeSlots.has('intentionalStance') && config.patterns.intentionalStance) {
+  if (
+    includeSlots.has('intentionalStance') &&
+    config.patterns.intentionalStance
+  ) {
     builder.withIntentionalStance(config.patterns.intentionalStance());
   }
   if (includeSlots.has('repertoire') && config.patterns.repertoire) {
@@ -159,7 +162,10 @@ function buildAndRun<T>(
   return loop.run(ticks);
 }
 
-function wrapAdapter<T>(config: AblationConfig<T>, ticks: number): DomainAdapter<T> {
+function wrapAdapter<T>(
+  config: AblationConfig<T>,
+  ticks: number,
+): DomainAdapter<T> {
   if (config.inputSequence) {
     let index = 0;
     const seq = config.inputSequence;
@@ -182,7 +188,10 @@ function defaultDistance(a: unknown, b: unknown): number {
 
 function defaultErrorNorm(errors: unknown[]): number {
   if (errors.length === 0) return 0;
-  return errors.reduce<number>((sum, e) => sum + Math.abs(e as number), 0) / errors.length;
+  return (
+    errors.reduce<number>((sum, e) => sum + Math.abs(e as number), 0) /
+    errors.length
+  );
 }
 
 function computeMetrics<T>(
@@ -193,7 +202,14 @@ function computeMetrics<T>(
 ): AblationMetrics {
   const n = traces.length;
   if (n === 0) {
-    return { actionVariance: 0, predictionErrorMean: 0, broadcastRate: 0, divergenceCount: 0, meanSalience: 0, actionDrift: 0 };
+    return {
+      actionVariance: 0,
+      predictionErrorMean: 0,
+      broadcastRate: 0,
+      divergenceCount: 0,
+      meanSalience: 0,
+      actionDrift: 0,
+    };
   }
 
   // Action variance
@@ -224,7 +240,10 @@ function computeMetrics<T>(
   const broadcastRate = traces.filter((t) => t.broadcast !== null).length / n;
 
   // Divergence count
-  const divergenceCount = traces.reduce((sum, t) => sum + t.divergences.length, 0);
+  const divergenceCount = traces.reduce(
+    (sum, t) => sum + t.divergences.length,
+    0,
+  );
 
   // Mean salience
   const meanSalience =
@@ -241,16 +260,27 @@ function computeMetrics<T>(
       }, 0) / len;
   }
 
-  return { actionVariance, predictionErrorMean, broadcastRate, divergenceCount, meanSalience, actionDrift };
+  return {
+    actionVariance,
+    predictionErrorMean,
+    broadcastRate,
+    divergenceCount,
+    meanSalience,
+    actionDrift,
+  };
 }
 
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
 
-export function runAblationStudy<T>(config: AblationConfig<T>): AblationStudy<T> {
-  const distFn = config.actionDistance ?? (defaultDistance as (a: T, b: T) => number);
-  const errFn = config.errorNorm ?? (defaultErrorNorm as (errors: T[]) => number);
+export function runAblationStudy<T>(
+  config: AblationConfig<T>,
+): AblationStudy<T> {
+  const distFn =
+    config.actionDistance ?? (defaultDistance as (a: T, b: T) => number);
+  const errFn =
+    config.errorNorm ?? (defaultErrorNorm as (errors: T[]) => number);
   const ticks = config.ticks ?? config.inputSequence?.length ?? 20;
 
   // Determine which slots are active (have factories)
@@ -294,10 +324,15 @@ export function runAblationStudy<T>(config: AblationConfig<T>): AblationStudy<T>
         baseline: baselineMetrics,
         ablated: abl.metrics,
         deltas: {
-          actionVariance: abl.metrics.actionVariance - baselineMetrics.actionVariance,
-          predictionErrorMean: abl.metrics.predictionErrorMean - baselineMetrics.predictionErrorMean,
-          broadcastRate: abl.metrics.broadcastRate - baselineMetrics.broadcastRate,
-          divergenceCount: abl.metrics.divergenceCount - baselineMetrics.divergenceCount,
+          actionVariance:
+            abl.metrics.actionVariance - baselineMetrics.actionVariance,
+          predictionErrorMean:
+            abl.metrics.predictionErrorMean -
+            baselineMetrics.predictionErrorMean,
+          broadcastRate:
+            abl.metrics.broadcastRate - baselineMetrics.broadcastRate,
+          divergenceCount:
+            abl.metrics.divergenceCount - baselineMetrics.divergenceCount,
           meanSalience: abl.metrics.meanSalience - baselineMetrics.meanSalience,
           actionDrift: abl.metrics.actionDrift,
         },

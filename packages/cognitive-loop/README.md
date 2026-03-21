@@ -1,6 +1,6 @@
 # @neuro-patterns/cognitive-loop
 
-A tick-based cognitive architecture that wires the 12 [neuro-patterns](../neuro-patterns/) into a running cognitive loop. No central controller, no homunculus — just competing and cooperating processes synchronized through a Global Workspace broadcast.
+A tick-based cognitive architecture that wires 12 [neuro-patterns](../neuro-patterns/) into a running cognitive loop. No central controller, no homunculus — just competing and cooperating processes synchronized through a Global Workspace broadcast.
 
 ## The idea
 
@@ -28,7 +28,7 @@ import {
   createPandemonium,
   createWorkspace,
   winnerTakeAll,
-} from '@neuro-patterns/neuro-patterns';
+} from '@celom/neuro-patterns';
 
 // 1. Define a domain adapter — the only domain-specific code
 const adapter = {

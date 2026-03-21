@@ -20,10 +20,10 @@ import type {
   ModulatorChannel,
   ModulatorState,
   NarrativeState,
-} from '@neuro-patterns/neuro-patterns';
-import type { CognitiveTopology } from './topology.js';
-import type { TickTrace } from './tick-trace.js';
+} from '@celom/neuro-patterns';
 import { createSignalBus } from './signal.js';
+import type { TickTrace } from './tick-trace.js';
+import type { CognitiveTopology } from './topology.js';
 
 /**
  * A running cognitive loop instance.
@@ -173,10 +173,8 @@ export function createCognitiveLoop<T>(
     const recentErrors: number[] = predictionErrors
       ? predictionErrors.map(() => appraisal.salience)
       : [];
-    const narrativeEpisodes =
-      narrativeSelf.currentState?.trajectory ?? [];
-    const explorationBreadth =
-      dial.state['dopamine']?.effective ?? 0.5;
+    const narrativeEpisodes = narrativeSelf.currentState?.trajectory ?? [];
+    const explorationBreadth = dial.state['dopamine']?.effective ?? 0.5;
 
     const generationContext: GenerationContext<T> = {
       recentErrors,

@@ -17,6 +17,12 @@
     },
     {
       "path": "./packages/demo-viz"
+    },
+    {
+      "path": "./packages/cognitive-loop"
+    },
+    {
+      "path": "./packages/demo-vigil"
     }
   ]
 }

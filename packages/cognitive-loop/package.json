@@ -1,5 +1,5 @@
 {
-  "name": "@neuro-patterns/cognitive-loop",
+  "name": "@celom/cognitive-loop",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -16,6 +16,6 @@
     }
   },
   "dependencies": {
-    "@neuro-patterns/neuro-patterns": "*"
+    "@celom/neuro-patterns": "latest"
   }
 }

@@ -1,22 +1,22 @@
-import {
-  createWorkspace,
-  createPredictiveHierarchy,
-  createPandemonium,
-  winnerTakeAll,
-  createExperienceBuffer,
-  createConsolidationLoop,
-  createDialController,
-  createDefaultDialConfig,
-} from '@neuro-patterns/neuro-patterns';
 import type {
-  PredictiveLayer,
-  Pandemonium,
   AfferentTransducer,
   AppraisalSignals,
-} from '@neuro-patterns/neuro-patterns';
-import { createTopology } from './topology.js';
+  Pandemonium,
+  PredictiveLayer,
+} from '@celom/neuro-patterns';
+import {
+  createConsolidationLoop,
+  createDefaultDialConfig,
+  createDialController,
+  createExperienceBuffer,
+  createPandemonium,
+  createPredictiveHierarchy,
+  createWorkspace,
+  winnerTakeAll,
+} from '@celom/neuro-patterns';
 import { createCognitiveLoop } from './cognitive-loop.js';
 import type { DomainAdapter } from './domain-adapter.js';
+import { createTopology } from './topology.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -61,7 +61,9 @@ function countingAdapter(): DomainAdapter<number> & {
   };
 }
 
-function fixedAdapter(value: number): DomainAdapter<number> & { outputs: number[] } {
+function fixedAdapter(
+  value: number,
+): DomainAdapter<number> & { outputs: number[] } {
   const outputs: number[] = [];
   return {
     outputs,
@@ -88,7 +90,12 @@ function transducerWithSalience(salience: number): AfferentTransducer<number> {
     transduce(): AppraisalSignals {
       return {
         drives: [
-          { channel: 'dopamine', magnitude: 0.3, mode: 'phasic', source: 'test' },
+          {
+            channel: 'dopamine',
+            magnitude: 0.3,
+            mode: 'phasic',
+            source: 'test',
+          },
         ],
         salience,
         demonModifiers: {},
@@ -140,9 +147,7 @@ describe('action selection priority chain', () => {
     // Default workspace ignite() returns null — no broadcast
 
     const loop = createCognitiveLoop(
-      createTopology(adapter)
-        .withCompetition(pandemonium)
-        .build(),
+      createTopology(adapter).withCompetition(pandemonium).build(),
     );
 
     const trace = loop.tick();
@@ -176,9 +181,7 @@ describe('action selection priority chain', () => {
     // No competition bids, prediction = percept (noop hierarchy)
 
     const loop = createCognitiveLoop(
-      createTopology(adapter)
-        .withCompetition(emptyPandemonium())
-        .build(),
+      createTopology(adapter).withCompetition(emptyPandemonium()).build(),
     );
 
     const trace = loop.tick();
@@ -231,10 +234,7 @@ describe('transducer-to-dial flow', () => {
     const transducer = transducerWithSalience(0.8);
 
     const loop = createCognitiveLoop(
-      createTopology(adapter)
-        .withDial(dial)
-        .withTransducer(transducer)
-        .build(),
+      createTopology(adapter).withDial(dial).withTransducer(transducer).build(),
     );
 
     const trace = loop.tick();
@@ -296,7 +296,10 @@ describe('memory consolidation', () => {
           createConsolidationLoop(
             buffer,
             { select: (traces) => traces.slice(0, 5) },
-            { consolidate: (batch) => consolidated.push(batch.map(t => t.content)) },
+            {
+              consolidate: (batch) =>
+                consolidated.push(batch.map((t) => t.content)),
+            },
           ),
         )
         .build(),
@@ -350,7 +353,8 @@ describe('tick isolation', () => {
 describe('onTick callback', () => {
   it('receives trace with correct percept and action data', () => {
     const adapter = countingAdapter();
-    const received: Array<{ tick: number; percept: number; action: number }> = [];
+    const received: Array<{ tick: number; percept: number; action: number }> =
+      [];
 
     const loop = createCognitiveLoop(
       createTopology(adapter)
@@ -393,9 +397,7 @@ describe('topology builder', () => {
   it('overrides specific patterns while keeping other defaults', () => {
     const adapter = fixedAdapter(5);
     const workspace = createWorkspace<number>();
-    const topology = createTopology(adapter)
-      .withWorkspace(workspace)
-      .build();
+    const topology = createTopology(adapter).withWorkspace(workspace).build();
 
     expect(topology.workspace).toBe(workspace);
 
@@ -432,7 +434,11 @@ describe('multi-pattern composition', () => {
           createConsolidationLoop(
             buffer,
             { select: (traces) => [...traces] },
-            { consolidate: () => { /* absorb */ } },
+            {
+              consolidate: () => {
+                /* absorb */
+              },
+            },
           ),
         )
         .build(),
