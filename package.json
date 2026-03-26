@@ -2,7 +2,9 @@
   "name": "@neuro-patterns/source",
   "version": "0.0.0",
   "license": "Apache-2.0",
-  "scripts": {},
+  "scripts": {
+    "killport": "bash -c 'PORT=$1; kill -9 $(lsof -t -i :$PORT) 2>/dev/null && echo \"Killed port $PORT\" || echo \"No process on port $PORT\"' --"
+  },
   "private": true,
   "dependencies": {
     "@tailwindcss/vite": "^4.1.18",
