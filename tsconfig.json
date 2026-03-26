@@ -23,6 +23,9 @@
     },
     {
       "path": "./packages/demo-vigil"
+    },
+    {
+      "path": "./packages/demo-forager"
     }
   ]
 }
