@@ -340,18 +340,18 @@ function createFeedbackMonitor(observer: Observer<number>, dial: DialController)
   }
 
   /** Call when a trade exit happens. Drives the dial based on patterns. */
-  function onExit(pnlPct: number, reason: string, tickNumber: number): void {
+  function onExit(pnlDelta: number, reason: string, tickNumber: number): void {
     // Clear position monitoring
     state.positionDirection = null;
     state.adverseValenceRun = 0;
     state.adverseSalienceAccum = 0;
     state.ticksInPosition = 0;
 
-    state.recentPnls.push(pnlPct);
+    state.recentPnls.push(pnlDelta);
     if (state.recentPnls.length > 20) state.recentPnls.shift();
 
     // Track streaks
-    if (pnlPct > 0) {
+    if (pnlDelta > 0) {
       state.consecutiveWins++;
       state.consecutiveLosses = 0;
     } else {
@@ -443,8 +443,8 @@ export interface TradeRecord {
   direction: TradeDirection;
   entryPrice: number;
   exitPrice: number;
-  /** PnL as percentage of entry price. */
-  pnlPct: number;
+  /** PnL as raw price delta (exitPrice - entryPrice for long, inverse for short). */
+  pnlDelta: number;
   holdTicks: number;
   reason: 'stop-loss' | 'take-profit' | 'signal-flip';
 }
@@ -452,8 +452,8 @@ export interface TradeRecord {
 export interface PaperTraderState {
   position: PaperPosition | null;
   trades: TradeRecord[];
-  /** Cumulative PnL as percentage. */
-  totalPnlPct: number;
+  /** Cumulative PnL as raw price delta. */
+  totalPnlDelta: number;
   winRate: number;
 }
 
@@ -472,7 +472,7 @@ interface PaperTraderConfig {
   cooldown: number;
   /** Called on entry/exit for feedback wiring. */
   onEntry?: (direction: TradeDirection) => void;
-  onExit?: (pnlPct: number, reason: string, tickNumber: number) => void;
+  onExit?: (pnlDelta: number, reason: string, tickNumber: number) => void;
 }
 
 export interface SignalLogEntry {
@@ -512,7 +512,7 @@ function createPaperTrader(config: PaperTraderConfig) {
     const predError = prediction !== null ? prediction - price : 0;
     const effectiveSalience = salience ?? 0;
     const now = new Date().toISOString();
-    const cumulativePnl = trades.reduce((s, t) => s + t.pnlPct, 0);
+    const cumulativePnl = trades.reduce((s, t) => s + t.pnlDelta, 0);
     let exitedThisTick = false;
 
     // --- Check exits on existing position ---
@@ -555,11 +555,14 @@ function createPaperTrader(config: PaperTraderConfig) {
       }
 
       if (closeReason) {
+        const priceDelta = position.direction === 'long'
+          ? price - position.entryPrice
+          : position.entryPrice - price;
         const trade: TradeRecord = {
           direction: position.direction,
           entryPrice: position.entryPrice,
           exitPrice: price,
-          pnlPct: returnPct * 100,
+          pnlDelta: priceDelta,
           holdTicks: held,
           reason: closeReason,
         };
@@ -571,11 +574,11 @@ function createPaperTrader(config: PaperTraderConfig) {
           timestamp: now, tick: tickNumber, price, prediction, predError,
           salience, action, broadcastSource,
           position: null, event: 'exit',
-          direction: trade.direction, pnlPips: trade.pnlPct,
-          reason: trade.reason, cumulativePnl: cumulativePnl + trade.pnlPct,
+          direction: trade.direction, pnlPips: trade.pnlDelta,
+          reason: trade.reason, cumulativePnl: cumulativePnl + trade.pnlDelta,
         });
 
-        config.onExit?.(trade.pnlPct, trade.reason, tickNumber);
+        config.onExit?.(trade.pnlDelta, trade.reason, tickNumber);
         position = null;
       }
     }
@@ -612,11 +615,11 @@ function createPaperTrader(config: PaperTraderConfig) {
   }
 
   function state(): PaperTraderState {
-    const wins = trades.filter((t) => t.pnlPct > 0).length;
+    const wins = trades.filter((t) => t.pnlDelta > 0).length;
     return {
       position,
       trades: [...trades],
-      totalPnlPct: trades.reduce((s, t) => s + t.pnlPct, 0),
+      totalPnlDelta: trades.reduce((s, t) => s + t.pnlDelta, 0),
       winRate: trades.length > 0 ? wins / trades.length : 0,
     };
   }
@@ -651,7 +654,7 @@ export function useMarketPulse(maxTraces = 100): MarketPulseState {
   const [latestPrice, setLatestPrice] = useState<number | null>(null);
   const [tickCount, setTickCount] = useState(0);
   const [trader, setTrader] = useState<PaperTraderState>({
-    position: null, trades: [], totalPnlPct: 0, winRate: 0,
+    position: null, trades: [], totalPnlDelta: 0, winRate: 0,
   });
 
   const wsRef = useRef<WebSocket | null>(null);

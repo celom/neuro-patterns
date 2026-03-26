@@ -242,8 +242,8 @@ export function MarketPulsePage() {
               <div className="grid grid-cols-4 gap-3 mb-4">
                 <Stat
                   label="Total PnL"
-                  value={`${trader.totalPnlPct >= 0 ? '+' : ''}${trader.totalPnlPct.toFixed(3)}%`}
-                  color={trader.totalPnlPct >= 0 ? 'text-axon-400' : 'text-synapse-400'}
+                  value={`${trader.totalPnlDelta >= 0 ? '+' : ''}$${trader.totalPnlDelta.toFixed(2)}`}
+                  color={trader.totalPnlDelta >= 0 ? 'text-axon-400' : 'text-synapse-400'}
                 />
                 <Stat label="Trades" value={`${trader.trades.length}`} />
                 <Stat label="Win Rate" value={`${(trader.winRate * 100).toFixed(0)}%`} />
@@ -251,12 +251,12 @@ export function MarketPulsePage() {
                   label="Unrealized"
                   value={
                     trader.position && latestPrice
-                      ? `${(
-                          (trader.position.direction === 'long'
-                            ? (latestPrice - trader.position.entryPrice) / trader.position.entryPrice
-                            : (trader.position.entryPrice - latestPrice) / trader.position.entryPrice
-                          ) * 100
-                        ).toFixed(3)}%`
+                      ? `${(() => {
+                          const delta = trader.position.direction === 'long'
+                            ? latestPrice - trader.position.entryPrice
+                            : trader.position.entryPrice - latestPrice;
+                          return `${delta >= 0 ? '+' : ''}$${delta.toFixed(2)}`;
+                        })()}`
                       : '—'
                   }
                 />
@@ -303,7 +303,7 @@ function Stat({ label, value, color }: { label: string; value: string; color?: s
 }
 
 function TradeRow({ trade, index }: { trade: TradeRecord; index: number }) {
-  const pnlColor = trade.pnlPct >= 0 ? 'text-axon-400' : 'text-synapse-400';
+  const pnlColor = trade.pnlDelta >= 0 ? 'text-axon-400' : 'text-synapse-400';
   const reasonColor: Record<string, string> = {
     'take-profit': 'text-axon-400',
     'stop-loss': 'text-synapse-400',
@@ -319,7 +319,7 @@ function TradeRow({ trade, index }: { trade: TradeRecord; index: number }) {
       <td className="py-1.5 px-2 font-mono text-text-secondary text-right">{trade.entryPrice.toFixed(5)}</td>
       <td className="py-1.5 px-2 font-mono text-text-secondary text-right">{trade.exitPrice.toFixed(5)}</td>
       <td className={`py-1.5 px-2 font-mono text-right ${pnlColor}`}>
-        {trade.pnlPct >= 0 ? '+' : ''}{trade.pnlPct.toFixed(3)}%
+        {trade.pnlDelta >= 0 ? '+' : ''}${trade.pnlDelta.toFixed(2)}
       </td>
       <td className="py-1.5 px-2 font-mono text-text-muted text-right">{trade.holdTicks}t</td>
       <td className={`py-1.5 px-2 ${reasonColor[trade.reason] ?? 'text-text-muted'}`}>{trade.reason}</td>
