@@ -161,31 +161,51 @@ export function WorldPanel({ world, trace }: WorldPanelProps) {
     ctx.stroke();
     ctx.restore();
 
-    // Creature — triangle pointing in heading direction
+    // Creature — triangle with behavioral tells (Fix #8)
     const triSize = cellSize * 0.4;
+    const energy = creature.energy;
+    const arousal = creature.arousal;
+    const stress = creature.stress;
+
+    // Behavioral tell: high arousal → jittery heading offset
+    const jitter = arousal > 0.3
+      ? (Math.random() - 0.5) * arousal * 0.3
+      : 0;
+
+    // Behavioral tell: low energy → creature shrinks slightly
+    const energyScale = 0.7 + energy * 0.3;
+
+    // Behavioral tell: high stress → color shifts toward red
+    const stressR = Math.round(stress * 200);
+    const creatureColor = stress > 0.3
+      ? `rgb(${stressR}, ${240 - stressR}, 255)`
+      : '#00f0ff';
+
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.rotate(creature.heading);
+    ctx.rotate(creature.heading + jitter);
+
+    const sz = triSize * energyScale;
     ctx.beginPath();
-    ctx.moveTo(triSize, 0);
-    ctx.lineTo(-triSize * 0.6, -triSize * 0.5);
-    ctx.lineTo(-triSize * 0.6, triSize * 0.5);
+    ctx.moveTo(sz, 0);
+    ctx.lineTo(-sz * 0.6, -sz * 0.5);
+    ctx.lineTo(-sz * 0.6, sz * 0.5);
     ctx.closePath();
 
-    // Neon glow
-    ctx.shadowColor = '#00f0ff';
-    ctx.shadowBlur = 12;
-    ctx.fillStyle = '#00f0ff';
+    // Neon glow — pulsing when aroused
+    ctx.shadowColor = creatureColor;
+    ctx.shadowBlur = 12 + arousal * 8;
+    ctx.fillStyle = creatureColor;
     ctx.fill();
     ctx.shadowBlur = 0;
 
     // Inner bright core
     ctx.beginPath();
-    ctx.moveTo(triSize * 0.6, 0);
-    ctx.lineTo(-triSize * 0.3, -triSize * 0.25);
-    ctx.lineTo(-triSize * 0.3, triSize * 0.25);
+    ctx.moveTo(sz * 0.6, 0);
+    ctx.lineTo(-sz * 0.3, -sz * 0.25);
+    ctx.lineTo(-sz * 0.3, sz * 0.25);
     ctx.closePath();
-    ctx.fillStyle = '#b0f8ff';
+    ctx.fillStyle = stress > 0.3 ? '#ffb0b0' : '#b0f8ff';
     ctx.fill();
     ctx.restore();
 

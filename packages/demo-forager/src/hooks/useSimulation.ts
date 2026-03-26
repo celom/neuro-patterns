@@ -2,7 +2,7 @@
 // useSimulation — React hook for the cognitive loop lifecycle
 // ---------------------------------------------------------------------------
 
-import type { TickTrace } from '@celom/cognitive-loop';
+import type { PatternSlot, TickTrace } from '@celom/cognitive-loop';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { type ForagerLoop, createForagerLoop } from '../domain/topology';
 import type { ForagerState, WorldConfig } from '../simulation/types';
@@ -26,6 +26,7 @@ export interface SimulationControls {
   reset: () => void;
   setTickRate: (rate: number) => void;
   triggerRegimeChange: () => void;
+  setDisabledSlots: (slots: Set<PatternSlot>) => void;
 }
 
 const MAX_HISTORY = 100;
@@ -48,13 +49,14 @@ export function useSimulation(
   const runningRef = useRef(false);
   const tickRateRef = useRef(2);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const disabledSlotsRef = useRef<Set<PatternSlot>>(new Set());
 
   // Initialize on mount
   useEffect(() => {
     const world = new World(config);
     worldRef.current = world;
 
-    const foragerLoop = createForagerLoop(world);
+    const foragerLoop = createForagerLoop(world, undefined, disabledSlotsRef.current);
     loopRef.current = foragerLoop;
 
     setState((prev) => ({ ...prev, world }));
@@ -113,7 +115,7 @@ export function useSimulation(
     if (worldRef.current) {
       worldRef.current.reset();
       const world = worldRef.current;
-      const foragerLoop = createForagerLoop(world);
+      const foragerLoop = createForagerLoop(world, undefined, disabledSlotsRef.current);
       loopRef.current = foragerLoop;
 
       setState({
@@ -143,8 +145,21 @@ export function useSimulation(
     }
   }, []);
 
+  const setDisabledSlots = useCallback(
+    (slots: Set<PatternSlot>) => {
+      disabledSlotsRef.current = slots;
+      // Rebuild the loop with new topology
+      if (worldRef.current) {
+        const world = worldRef.current;
+        const foragerLoop = createForagerLoop(world, undefined, slots);
+        loopRef.current = foragerLoop;
+      }
+    },
+    [],
+  );
+
   return [
     state,
-    { start, pause, step, reset, setTickRate, triggerRegimeChange },
+    { start, pause, step, reset, setTickRate, triggerRegimeChange, setDisabledSlots },
   ];
 }

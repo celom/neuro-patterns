@@ -176,6 +176,17 @@ export class World {
     const halfAngle = visionAngle / 2;
     const observations: CellObservation[] = [];
 
+    // Include creature's own cell (distance 0, no angle check)
+    const ownCell = this.grid[cy][cx];
+    if (ownCell.type !== 'empty') {
+      observations.push({
+        type: ownCell.type as CellType,
+        position: [cx, cy],
+        distance: 0,
+        direction: heading,
+      });
+    }
+
     for (let dy = -visionRange; dy <= visionRange; dy++) {
       for (let dx = -visionRange; dx <= visionRange; dx++) {
         if (dx === 0 && dy === 0) continue;

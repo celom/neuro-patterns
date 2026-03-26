@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
+import type { PatternSlot } from '@celom/cognitive-loop';
 import type { SimulationControls, SimulationState } from '../hooks/useSimulation';
 
 interface AblationBarProps {
@@ -75,9 +76,18 @@ export function AblationBar({ state, controls }: AblationBarProps) {
     Object.fromEntries(PATTERN_TOGGLES.map((p) => [p.key, true])),
   );
 
-  const togglePattern = (key: string) => {
-    setEnabledPatterns((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
+  const togglePattern = useCallback((key: string) => {
+    setEnabledPatterns((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      // Propagate to simulation (Fix #3)
+      const disabled = new Set<PatternSlot>();
+      for (const [k, enabled] of Object.entries(next)) {
+        if (!enabled) disabled.add(k as PatternSlot);
+      }
+      controls.setDisabledSlots(disabled);
+      return next;
+    });
+  }, [controls]);
 
   // Compute metrics
   const survivalTime = state.tickCount;

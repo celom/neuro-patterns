@@ -1,3 +1,7 @@
+// ---------------------------------------------------------------------------
+// Narrative + Theory Panel (Fix #4: multiple drafts, Fix #7: divergence)
+// ---------------------------------------------------------------------------
+
 import { useEffect, useMemo, useRef } from 'react';
 import type { TickTrace } from '@celom/cognitive-loop';
 import type { ForagerState } from '../simulation/types';
@@ -7,58 +11,114 @@ interface NarrativePanelProps {
   traceHistory: TickTrace<ForagerState>[];
 }
 
-interface NarrativeEntry {
-  tick: number;
+interface NarrativeDraft {
   text: string;
-  isDivergent: boolean;
+  attribution: string; // which demon the draft claims caused the action
+  isDominant: boolean;
+  isDivergent: boolean; // true if this draft's attribution differs from actual winner
 }
 
-function generateNarrative(trace: TickTrace<ForagerState>): NarrativeEntry {
+interface NarrativeEntry {
+  tick: number;
+  drafts: NarrativeDraft[];
+  actualWinner: string;
+}
+
+const ATTRIBUTION_TEMPLATES: Record<string, (s: ForagerState) => string> = {
+  'forage-known': (s) => {
+    const food = s.visibleCells.find((c) => c.type === 'nutrient');
+    return food
+      ? `Moving toward detected nutrient at distance ${food.distance.toFixed(1)}.`
+      : `Seeking known food sources. Energy at ${(s.energy * 100).toFixed(0)}%.`;
+  },
+  explore: (s) =>
+    `Exploring unknown territory. ${s.visibleCells.length} objects in visual field.`,
+  flee: (s) => {
+    const threat = s.visibleCells.find((c) => c.type === 'toxin');
+    return threat
+      ? `Evading threat at distance ${threat.distance.toFixed(1)}. Stress elevated.`
+      : `Retreating from perceived danger. Arousal: ${(s.arousal * 100).toFixed(0)}%.`;
+  },
+  rest: (s) =>
+    `Holding position. Conserving energy at ${(s.energy * 100).toFixed(0)}%.`,
+  'test-theory': () =>
+    `Probing uncertain cell to test current environmental theory.`,
+  'approach-agent': () =>
+    `Approaching nearby agent — may lead to resource discovery.`,
+};
+
+function getActualWinner(trace: TickTrace<ForagerState>): string {
+  const action = trace.action as ForagerState;
+  return action._attribution ?? 'unknown';
+}
+
+/**
+ * Generate multiple narrative drafts — the press secretary confabulates
+ * several plausible explanations. The dominant draft matches the narrative's
+ * best guess; alternatives show what other demons might have claimed.
+ */
+function generateNarrativeEntry(trace: TickTrace<ForagerState>): NarrativeEntry {
   const state = trace.percept;
-  const action = (trace.action as ForagerState).lastAction;
-  const hasDivergence = trace.divergences.length > 0;
+  const actualWinner = getActualWinner(trace);
 
-  // Generate a press-secretary style rationalization
-  const nearestFood = state.visibleCells
-    .filter((c) => c.type === 'nutrient')
-    .sort((a, b) => a.distance - b.distance)[0];
-  const nearestThreat = state.visibleCells
-    .filter((c) => c.type === 'toxin')
-    .sort((a, b) => a.distance - b.distance)[0];
+  // Build 2-3 drafts with different attributions
+  const drafts: NarrativeDraft[] = [];
 
-  let text: string;
-  switch (action) {
-    case 'move-forward':
-      if (nearestFood) {
-        text = `Moving toward detected nutrient at distance ${nearestFood.distance.toFixed(1)}.`;
-      } else {
-        text = `Exploring unknown territory. Energy at ${(state.energy * 100).toFixed(0)}%.`;
-      }
-      break;
-    case 'flee':
-      text = nearestThreat
-        ? `Evading threat at distance ${nearestThreat.distance.toFixed(1)}. Stress elevated.`
-        : `Retreating from perceived danger. Arousal: ${(state.arousal * 100).toFixed(0)}%.`;
-      break;
-    case 'eat':
-      text = `Consuming resource. Energy recovery in progress.`;
-      break;
-    case 'turn-left':
-    case 'turn-right':
-      text = `Reorienting to scan environment. ${state.visibleCells.length} objects in visual field.`;
-      break;
-    case 'wait':
-      text = `Holding position. Conserving energy at ${(state.energy * 100).toFixed(0)}%.`;
-      break;
-    default:
-      text = `Executing ${action}. State: nominal.`;
+  // Draft 1: the press secretary's confabulation — picks the most plausible
+  // explanation based on visible state (may or may not match actual winner)
+  const confabulatedAttribution = pickPlausibleAttribution(state);
+  const template = ATTRIBUTION_TEMPLATES[confabulatedAttribution];
+  drafts.push({
+    text: template ? template(state) : `Executing action. State: nominal.`,
+    attribution: confabulatedAttribution,
+    isDominant: true,
+    isDivergent: confabulatedAttribution !== actualWinner,
+  });
+
+  // Draft 2: what the actual winner would say (if different)
+  if (confabulatedAttribution !== actualWinner && ATTRIBUTION_TEMPLATES[actualWinner]) {
+    drafts.push({
+      text: ATTRIBUTION_TEMPLATES[actualWinner](state),
+      attribution: actualWinner,
+      isDominant: false,
+      isDivergent: false,
+    });
   }
 
-  return {
-    tick: trace.tickNumber,
-    text,
-    isDivergent: hasDivergence,
-  };
+  // Draft 3: a random alternative for richness
+  const alternativeKeys = Object.keys(ATTRIBUTION_TEMPLATES).filter(
+    (k) => k !== confabulatedAttribution && k !== actualWinner,
+  );
+  if (alternativeKeys.length > 0) {
+    const altKey =
+      alternativeKeys[trace.tickNumber % alternativeKeys.length];
+    const altTemplate = ATTRIBUTION_TEMPLATES[altKey];
+    if (altTemplate) {
+      drafts.push({
+        text: altTemplate(state),
+        attribution: altKey,
+        isDominant: false,
+        isDivergent: true,
+      });
+    }
+  }
+
+  return { tick: trace.tickNumber, drafts, actualWinner };
+}
+
+/**
+ * The press secretary picks the most "plausible" explanation
+ * based on visible state — this is the confabulation mechanism.
+ * It may or may not match the actual competition winner.
+ */
+function pickPlausibleAttribution(s: ForagerState): string {
+  const hasFood = s.visibleCells.some((c) => c.type === 'nutrient');
+  const hasThreat = s.visibleCells.some((c) => c.type === 'toxin');
+
+  if (hasThreat && s.arousal > 0.3) return 'flee';
+  if (hasFood && s.energy < 0.7) return 'forage-known';
+  if (s.energy > 0.7) return 'rest';
+  return 'explore';
 }
 
 function ConfidenceBar({ value }: { value: number }) {
@@ -79,16 +139,10 @@ function ConfidenceBar({ value }: { value: number }) {
           style={{
             width: `${value * 100}%`,
             background:
-              value > 0.6
-                ? '#22c55e'
-                : value > 0.3
-                  ? '#f59e0b'
-                  : '#ef4444',
+              value > 0.6 ? '#22c55e' : value > 0.3 ? '#f59e0b' : '#ef4444',
             transition: 'width 0.3s ease, background 0.3s ease',
             boxShadow:
-              value < 0.3
-                ? '0 0 6px rgba(239, 68, 68, 0.4)'
-                : 'none',
+              value < 0.3 ? '0 0 6px rgba(239, 68, 68, 0.4)' : 'none',
           }}
         />
       </div>
@@ -117,7 +171,10 @@ function PredictionErrorSparkline({
   const w = 180;
   const h = 24;
   const points = errors
-    .map((v, i) => `${(i / (errors.length - 1)) * (w - 2) + 1},${h - 1 - v * (h - 2)}`)
+    .map(
+      (v, i) =>
+        `${(i / (errors.length - 1)) * (w - 2) + 1},${h - 1 - v * (h - 2)}`,
+    )
     .join(' ');
 
   return (
@@ -129,7 +186,6 @@ function PredictionErrorSparkline({
         Pred. Error
       </span>
       <svg width={w} height={h} className="flex-1">
-        {/* Zero line */}
         <line
           x1={0}
           y1={h - 1}
@@ -155,10 +211,9 @@ export function NarrativePanel({ trace, traceHistory }: NarrativePanelProps) {
   const logRef = useRef<HTMLDivElement>(null);
 
   const narrativeLog = useMemo(() => {
-    return traceHistory.slice(-20).map((t) => generateNarrative(t));
+    return traceHistory.slice(-20).map((t) => generateNarrativeEntry(t));
   }, [traceHistory]);
 
-  // Auto-scroll to bottom
   useEffect(() => {
     if (logRef.current) {
       logRef.current.scrollTop = logRef.current.scrollHeight;
@@ -179,7 +234,7 @@ export function NarrativePanel({ trace, traceHistory }: NarrativePanelProps) {
         </span>
       </div>
 
-      {/* Narrative log — top half */}
+      {/* Narrative log with multiple drafts */}
       <div
         ref={logRef}
         className="flex-1 overflow-y-auto overflow-x-hidden mb-3 pr-1"
@@ -196,43 +251,61 @@ export function NarrativePanel({ trace, traceHistory }: NarrativePanelProps) {
             Awaiting first cognitive tick...
           </div>
         ) : (
-          <div className="space-y-0.5">
+          <div className="space-y-1">
             {narrativeLog.map((entry, i) => (
-              <div
-                key={`${entry.tick}-${i}`}
-                className="flex gap-2 rounded px-1.5 py-0.5"
-                style={{
-                  background: entry.isDivergent
-                    ? 'rgba(245, 158, 11, 0.08)'
-                    : 'transparent',
-                  borderLeft: entry.isDivergent
-                    ? '2px solid #f59e0b'
-                    : '2px solid transparent',
-                }}
-              >
-                <span
-                  className="shrink-0 text-[9px] tabular-nums"
-                  style={{
-                    color: '#334155',
-                    fontFamily: "'DM Mono', monospace",
-                  }}
-                >
-                  {String(entry.tick).padStart(4, '0')}
-                </span>
-                <span
-                  className="text-[10px] leading-snug"
-                  style={{
-                    color: entry.isDivergent ? '#f59e0b' : '#94a3b8',
-                    fontFamily: "'DM Mono', monospace",
-                  }}
-                >
-                  {entry.text}
-                  {entry.isDivergent && (
-                    <span className="ml-1 text-[8px] opacity-60">
-                      [DIVERGENCE]
+              <div key={`${entry.tick}-${i}`} className="space-y-0">
+                {entry.drafts.map((draft, di) => (
+                  <div
+                    key={`${entry.tick}-${di}`}
+                    className="flex gap-2 rounded px-1.5 py-0.5"
+                    style={{
+                      background: draft.isDivergent && draft.isDominant
+                        ? 'rgba(245, 158, 11, 0.08)'
+                        : 'transparent',
+                      borderLeft:
+                        draft.isDivergent && draft.isDominant
+                          ? '2px solid #f59e0b'
+                          : draft.isDominant
+                            ? '2px solid transparent'
+                            : '2px solid rgba(51, 65, 85, 0.2)',
+                      opacity: draft.isDominant ? 1 : 0.35,
+                    }}
+                  >
+                    {draft.isDominant && (
+                      <span
+                        className="shrink-0 text-[9px] tabular-nums"
+                        style={{
+                          color: '#334155',
+                          fontFamily: "'DM Mono', monospace",
+                        }}
+                      >
+                        {String(entry.tick).padStart(4, '0')}
+                      </span>
+                    )}
+                    {!draft.isDominant && (
+                      <span className="w-[33px] shrink-0" />
+                    )}
+                    <span
+                      className="text-[10px] leading-snug"
+                      style={{
+                        color:
+                          draft.isDivergent && draft.isDominant
+                            ? '#f59e0b'
+                            : draft.isDominant
+                              ? '#94a3b8'
+                              : '#475569',
+                        fontFamily: "'DM Mono', monospace",
+                      }}
+                    >
+                      {draft.text}
+                      {draft.isDivergent && draft.isDominant && (
+                        <span className="ml-1 text-[8px] opacity-60">
+                          [CONFABULATION — actual: {entry.actualWinner}]
+                        </span>
+                      )}
                     </span>
-                  )}
-                </span>
+                  </div>
+                ))}
               </div>
             ))}
           </div>
@@ -248,7 +321,7 @@ export function NarrativePanel({ trace, traceHistory }: NarrativePanelProps) {
         }}
       />
 
-      {/* Theory panel — bottom half */}
+      {/* Theory panel */}
       <div className="shrink-0 space-y-2">
         <div className="flex items-center justify-between">
           <span
@@ -260,57 +333,64 @@ export function NarrativePanel({ trace, traceHistory }: NarrativePanelProps) {
           {theory && (
             <span
               className="text-[8px] tabular-nums"
-              style={{ color: '#4a5568', fontFamily: "'DM Mono', monospace" }}
+              style={{
+                color: '#4a5568',
+                fontFamily: "'DM Mono', monospace",
+              }}
             >
-              formed: tick {theory.formationTick} | refuted: {theory.refutationCount}x
+              formed: tick {theory.formationTick} | refuted:{' '}
+              {theory.refutationCount}x
             </span>
           )}
         </div>
 
         {theory ? (
           <>
-            {/* Rules */}
             <div className="space-y-0.5">
-              {Array.from(theory.rules.entries()).map(([cellType, behavior]) => (
-                <div key={cellType} className="flex items-center gap-2">
-                  <span
-                    className="w-12 text-[9px]"
-                    style={{
-                      color:
-                        cellType === 'nutrient'
-                          ? '#22c55e'
-                          : cellType === 'toxin'
-                            ? '#ef4444'
-                            : '#64748b',
-                      fontFamily: "'DM Mono', monospace",
-                    }}
-                  >
-                    {cellType}
-                  </span>
-                  <span
-                    className="text-[8px]"
-                    style={{ color: '#475569', fontFamily: "'DM Mono', monospace" }}
-                  >
-                    {'\u2192'}
-                  </span>
-                  <span
-                    className="text-[9px]"
-                    style={{
-                      color:
-                        behavior.effect === 'beneficial'
-                          ? '#22c55e'
-                          : behavior.effect === 'harmful'
-                            ? '#ef4444'
-                            : '#64748b',
-                      fontFamily: "'DM Mono', monospace",
-                    }}
-                  >
-                    {behavior.effect} ({behavior.magnitude.toFixed(1)})
-                  </span>
-                </div>
-              ))}
+              {Array.from(theory.rules.entries()).map(
+                ([cellType, behavior]) => (
+                  <div key={cellType} className="flex items-center gap-2">
+                    <span
+                      className="w-12 text-[9px]"
+                      style={{
+                        color:
+                          cellType === 'nutrient'
+                            ? '#22c55e'
+                            : cellType === 'toxin'
+                              ? '#ef4444'
+                              : '#64748b',
+                        fontFamily: "'DM Mono', monospace",
+                      }}
+                    >
+                      {cellType}
+                    </span>
+                    <span
+                      className="text-[8px]"
+                      style={{
+                        color: '#475569',
+                        fontFamily: "'DM Mono', monospace",
+                      }}
+                    >
+                      {'\u2192'}
+                    </span>
+                    <span
+                      className="text-[9px]"
+                      style={{
+                        color:
+                          behavior.effect === 'beneficial'
+                            ? '#22c55e'
+                            : behavior.effect === 'harmful'
+                              ? '#ef4444'
+                              : '#64748b',
+                        fontFamily: "'DM Mono', monospace",
+                      }}
+                    >
+                      {behavior.effect} ({behavior.magnitude.toFixed(1)})
+                    </span>
+                  </div>
+                ),
+              )}
             </div>
-
             <ConfidenceBar value={theory.confidence} />
           </>
         ) : (

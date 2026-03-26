@@ -49,13 +49,13 @@ export interface Regime {
 
 export interface ForagerState {
   // Body (Damasio) — homeostatic grounding
-  energy: number;        // 0-1, depletes over time, restored by nutrients
-  arousal: number;       // 0-1, spikes on surprise/threat, decays to baseline
-  stress: number;        // accumulated prediction error
+  energy: number; // 0-1, depletes over time, restored by nutrients
+  arousal: number; // 0-1, spikes on surprise/threat, decays to baseline
+  stress: number; // accumulated prediction error
 
   // World (Dennett) — behavioral grounding
   position: [number, number];
-  heading: number;       // radians
+  heading: number; // radians
   visibleCells: CellObservation[];
   lastAction: Action;
 
@@ -66,6 +66,23 @@ export interface ForagerState {
 
   // Meta
   tick: number;
+  /** Which demon/mechanism claims responsibility for the action (set by pandemonium winner). */
+  _attribution?: string;
+}
+
+// ---- Shared Modulator Gains ------------------------------------------------
+// Mutable state bridging the Neuromodulatory Dial to the Pandemonium demons.
+// The Dial's gain functions write here; demons read to scale their bids.
+
+export interface ModulatorGains {
+  /** DA → exploration/foraging temperature */
+  explorationDrive: number;
+  /** NE → alertness/threat sensitivity */
+  alertness: number;
+  /** ACh → attentional focus / learning rate */
+  attentionFocus: number;
+  /** 5-HT → behavioral inhibition / patience */
+  patience: number;
 }
 
 // ---- World Configuration ---------------------------------------------------
@@ -77,7 +94,7 @@ export interface WorldConfig {
   toxinCount: number;
   agentCount: number;
   visionRange: number;
-  visionAngle: number;     // radians, full cone angle
+  visionAngle: number; // radians, full cone angle
   energyDecayRate: number;
   arousalDecayRate: number;
   stressDecayRate: number;
@@ -91,7 +108,7 @@ export const DEFAULT_WORLD_CONFIG: WorldConfig = {
   toxinCount: 3,
   agentCount: 2,
   visionRange: 5,
-  visionAngle: Math.PI / 2,   // 90 degrees
+  visionAngle: Math.PI / 2, // 90 degrees
   energyDecayRate: 0.008,
   arousalDecayRate: 0.05,
   stressDecayRate: 0.02,
