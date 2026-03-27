@@ -7,25 +7,7 @@
       "path": "./packages/neuro-patterns"
     },
     {
-      "path": "./packages/demo-triage"
-    },
-    {
-      "path": "./packages/demo-hal"
-    },
-    {
-      "path": "./packages/demo-tars"
-    },
-    {
-      "path": "./packages/demo-viz"
-    },
-    {
       "path": "./packages/cognitive-loop"
-    },
-    {
-      "path": "./packages/demo-vigil"
-    },
-    {
-      "path": "./packages/demo-forager"
     }
   ]
 }

@@ -1,9 +1,0 @@
-{
-  "name": "@neuro-patterns/demo-forager",
-  "version": "0.0.1",
-  "private": true,
-  "dependencies": {
-    "@celom/cognitive-loop": "workspace:*",
-    "@celom/neuro-patterns": "workspace:*"
-  }
-}

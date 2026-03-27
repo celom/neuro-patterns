@@ -1,0 +1,40 @@
+{
+  "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+  },
+  "permissions": {
+    "allow": [
+      "Bash(bunx nx test:*)",
+      "Bash(bunx nx run-many:*)",
+      "Bash(bunx vitest run:*)",
+      "Bash(bunx tsc:*)",
+      "Bash(bunx nx typecheck:*)",
+      "Bash(bunx nx lint:*)",
+      "Bash(bunx nx build:*)",
+      "Bash(bunx nx show:*)",
+      "Bash(bunx nx sync:*)",
+      "Bash(bun pm:*)",
+      "Bash(bun install:*)",
+      "Bash(bun add:*)",
+      "Bash(bunx nx reset:*)",
+      "Bash(grep:*)",
+      "Bash(curl:*)",
+      "WebFetch(domain:localhost)",
+      "Bash(find:*)",
+      "Bash(npx tsc:*)",
+      "Bash(git stash pop:*)",
+      "Bash(bun --print:*)",
+      "Bash(git diff:*)",
+      "Bash(xargs ls:*)",
+      "WebSearch",
+      "Bash(F=/Users/celom/Downloads/market-pulse-2026-03-20T21-55-20.csv)",
+      "Read(//Users/celom/dev/celom/neuro-patterns/packages/demo-viz/**)",
+      "Bash(F=/Users/celom/Downloads/market-pulse-2026-03-20T22-21-55.csv)",
+      "Read(//Users/celom/dev/celom/neuro-patterns/packages/demo-viz/BEGIN{w=0;l=0;tp=0} $10==\"\"\"\"\"\"\"\"exit\"\"\"\"\"\"\"\"{tp+=$12+0; if\\($12+0>0\\)w++; else l++} END{printf \"\"\"\"\"\"\"\"Trades: %d  Wins: %d  Losses: %d  WinRate: %.0f%%  Net: %+.4f%%\\\\n\"\"\"\"\"\"\"\", w+l, w, l, \\(w+l>0?w/**)",
+      "Bash(F=/Users/celom/Downloads/market-pulse-2026-03-20T23-08-41.csv)",
+      "Read(//Users/celom/dev/celom/neuro-patterns/packages/demo-viz/NR>1 && $1!=prev {flips++} {prev=$1} END {printf \"\"\"\"\"\"\"\"Flips: %d / %d entries = %.0f%%\\\\n\"\"\"\"\"\"\"\", flips, NR, \\(NR>1 ? flips/**)",
+      "Read(//Users/celom/dev/celom/neuro-patterns/packages/demo-viz/$10==\"\"\"\"\"\"\"\"exit\"\"\"\"\"\"\"\" {v=$12+0; if\\(v>0\\){ws+=v;wc++} else{ls+=v;lc++}} END{printf \"\"\"\"\"\"\"\"Avg win:  %+.4f%% \\(%d trades\\)\\\\nAvg loss: %+.4f%% \\(%d trades\\)\\\\n\"\"\"\"\"\"\"\", \\(wc>0?ws/wc:0\\), wc, \\(lc>0?ls/**)",
+      "Bash(npx nx:*)"
+    ]
+  }
+}
