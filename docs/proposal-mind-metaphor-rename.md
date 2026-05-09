@@ -1,14 +1,14 @@
-# Proposal: Rename `@celom/cognitive-loop` API to Mind Metaphor
+# Proposal: Rename `@celom/cognitive-loop` API for Accessibility
 
 ## Problem
 
-The cognitive-loop package's public API uses technically precise but academically heavy names — `CognitiveLoop`, `CognitiveTopology`, `TopologyBuilder`, `TickTrace`. These require neuroscience literacy to parse. A newcomer has to understand what a "topology" is before they can wire a loop, and what a "tick trace" is before they can inspect a cycle.
+The cognitive-loop package's public API uses technically precise but academically heavy names — `CognitiveTopology`, `TopologyBuilder`, `TickTrace`, faculty names like `pandemonium`, `transducer`, `intentionalStance`, `repertoire`. These require neuroscience literacy to parse. A newcomer has to understand what a "topology" is before they can wire a loop, what a "pandemonium" is before they can configure competition, and what an "intentional stance" is before they can model other agents.
 
 ## Proposal
 
-Replace the API surface with a **Mind metaphor** — accessible cognitive vocabulary that communicates functional role without requiring neuroscience background. The neuroscience stays in the pattern implementations (`@celom/neuro-patterns`); the orchestration layer speaks in terms of cognitive functions.
+Replace the API surface with **accessible cognitive vocabulary** that communicates functional role without requiring neuroscience background. The neuroscience stays in the pattern implementations (`@celom/neuro-patterns`); the orchestration layer speaks in terms of cognitive functions. The top-level orchestrator keeps its honest engineering name (`CognitiveLoop`) — the accessibility wins are at the faculty layer, where newcomers most need plain vocabulary.
 
-> **Design principle:** The Mind metaphor is an *intentional-stance description* of a *design-stance system*. Names at the orchestration layer describe **compositional role** — what each faculty *does* in the architecture — not subjective experience. The mechanistic implementations live in `@celom/neuro-patterns` and retain their neuroscience names. The `DomainAdapter` is the system's body — its sensorimotor boundary with the world — and the evaluation faculty assesses inputs in terms of that body's concerns.
+> **Design principle:** Orchestration-layer names describe **compositional role** — what each faculty *does* in the architecture — not subjective experience. The mechanistic implementations live in `@celom/neuro-patterns` and retain their neuroscience names. The `DomainAdapter` is the system's body — its sensorimotor boundary with the world — and the evaluation faculty assesses inputs in terms of that body's concerns.
 
 **Before:**
 ```ts
@@ -37,7 +37,7 @@ const circuit = wireCircuit(adapter)
   .withExpectation(hierarchy)
   .withCompetition(demons)
   .withAttention(workspace)
-  .withModulation(dial)
+  .withDial(dial)
   .withMonitoring(observer)
   .withNarrative(self)
   .withMemory(consolidation)
@@ -46,25 +46,25 @@ const circuit = wireCircuit(adapter)
   .withSkills(repertoire)
   .build();
 
-const mind = createMind(circuit);
-const trace: StepTrace<T> = mind.step();
-mind.run(10);
+const loop = createCognitiveLoop(circuit);
+const trace: StepTrace<T> = loop.step();
+loop.run(10);
 ```
 
 ---
 
 ## Rename Map
 
-### Core Engine (`cognitive-loop.ts` → `mind.ts`)
+### Core Engine (`cognitive-loop.ts` — file stays)
 
 | Current | Proposed |
 |---------|----------|
-| `CognitiveLoop<T>` | `Mind<T>` |
+| `CognitiveLoop<T>` | `CognitiveLoop<T>` *(unchanged)* |
 | `.tick()` | `.step()` |
 | `.run(n)` | `.run(n)` *(unchanged)* |
 | `.tickCount` | `.stepCount` |
 | `.topology` | `.circuit` |
-| `createCognitiveLoop()` | `createMind()` |
+| `createCognitiveLoop()` | `createCognitiveLoop()` *(unchanged)* |
 
 ### Wiring (`topology.ts` → `circuit.ts`)
 
@@ -83,7 +83,7 @@ mind.run(10);
 | `predictiveHierarchy` | `expectation` | `.withExpectation()` | What do I expect to happen? |
 | `pandemonium` | `competition` | `.withCompetition()` | Parallel processes bidding for selection |
 | `workspace` | `attention` | `.withAttention()` | What gets broadcast to the whole mind |
-| `dial` | `modulation` | `.withModulation()` | Cross-cutting parameter modulation |
+| `dial` | `dial` *(unchanged)* | *(unchanged)* | Cross-cutting parameter modulation — plain English, more accessible than "modulation" |
 | `observer` | `monitoring` | `.withMonitoring()` | Divergence detection — am I being consistent? |
 | `narrativeSelf` | `narrative` | `.withNarrative()` | Ongoing editorial construction of identity |
 | `consolidationLoop` | `memory` | `.withMemory()` | What's worth remembering? |
@@ -158,7 +158,7 @@ All other `StepTrace<T>` fields stay unchanged — `percept`, `appraisal`, `pred
 | `noopTransducer()` | `noopEvaluation()` |
 | `noopPredictiveHierarchy()` | `noopExpectation()` |
 | `noopPandemonium()` | `noopCompetition()` |
-| `noopDialController()` | `noopModulation()` |
+| `noopDialController()` | `noopDialController()` *(unchanged)* |
 | `noopObserver()` | `noopMonitoring()` |
 | `noopNarrativeSelf()` | `noopNarrative()` |
 | `noopConsolidationLoop()` | `noopMemory()` |
@@ -171,6 +171,15 @@ All other `StepTrace<T>` fields stay unchanged — `percept`, `appraisal`, `pred
 ## Consensus Notes
 
 This rename map was developed through a three-agent consensus process (Damasio, Dennett, Deutsch). The initial proposal went through three rounds of cross-agent review with active discussion, producing four amendments ratified unanimously or by 2-1 majority.
+
+### Post-consensus revisions (2026-05-09):
+
+Two original consensus decisions were reverted during pre-implementation review:
+
+- **`Mind<T>` reverted to `CognitiveLoop<T>`.** Even with the Anti-Cartesian disclaimer, "Mind" carries philosophical baggage (implies a unified subject in colloquial English) that worked against the proposal's accessibility goal. Keeping `CognitiveLoop` matches the package name (`@celom/cognitive-loop`), drops the disclaimer burden, and concentrates the accessibility wins where they matter — at the faculty layer.
+- **`modulation` reverted to `dial`.** "Modulation" is *more* technical than "dial," contradicting the proposal's stated principle of accessible vocabulary. The neuromodulatory grounding lives in the underlying `DialController` pattern; the orchestration-layer name should be plain English.
+
+The faculty/phase noun-verb consistency note (under "Faculty/Phase consistency" below) overstates the rule — several faculties already break it by design (`attention`/`broadcast`, `skills`/`act`, `simulation`/`deliberate`, `memory`/`consolidate`, and `evaluation` has no matching `evaluate` phase). This will be revisited as a separate concern.
 
 ### Original design decisions (Rounds 1-5):
 
@@ -198,7 +207,7 @@ Faculties are nouns naming capacities; phases are their verb forms: evaluation/e
 
 ### Documentation requirements (3-0):
 
-> **Anti-Cartesian note** (required on `Mind<T>` JSDoc): `Mind` is an intentional-stance label for the cognitive-loop orchestrator. A Mind is a mechanical circuit described in folk-psychological vocabulary for accessibility — it names a process, not a unified subject. There is no place in the circuit where signals converge into a single experience.
+> **Anti-Cartesian note** (required on `CognitiveLoop<T>` JSDoc): The cognitive loop names a process, not a subject. Faculty names describe compositional roles — what each part contributes to the cycle — not the contents of any inner observer. There is no place in the circuit where signals converge into a single unified experience; even the broadcast phase is one-to-many dissemination.
 
 > **Embodiment note** (required in README): The `DomainAdapter` serves the role of the body in embodied cognition frameworks. The evaluation faculty assesses inputs relative to the adapter's concerns (survival, goal-relevance, homeostatic regulation). The adapter-evaluation-modulation cycle implements the somatic marker hypothesis: bodily states (via the adapter) influence evaluation, which shapes modulation, competition, attention, and action.
 
@@ -209,12 +218,16 @@ Faculties are nouns naming capacities; phases are their verb forms: evaluation/e
 ## Scope
 
 ### What changes
-- `@celom/cognitive-loop` public API: types, interfaces, functions, constants, select file names
-- All consumer code in `demo-forager`, `demo-viz`, `demo-vigil`
+- `@celom/cognitive-loop` public API: faculty type names, builder methods, the trace type, select file names
+- The `tick`/`tickCount`/`tickNumber` triplet → `step`/`stepCount`/`stepIndex`
+- `topology` → `circuit`, `ablation` → `knockout`, `CycleStage` → `Phase`
+- `perceive` and `observe` phases → `sense` and `monitor`
+- `adapter.perceive()` → `adapter.sense()`
 
 ### What does NOT change
 - `@celom/neuro-patterns` types (`Pandemonium`, `AfferentTransducer`, `PredictiveHierarchy`, etc.) — these are the theory layer and keep their neuroscience names
-- The `@celom/cognitive-loop` package name itself
+- The `@celom/cognitive-loop` package name and the `CognitiveLoop<T>` type — keeping these matches the package name and avoids the philosophical baggage of "Mind"
+- The `dial` faculty name — plain English, more accessible than "modulation"
 - `DomainAdapter<T>` type and file
 - `Signal<T>`, `SignalBus<T>` types and file
 
@@ -225,27 +238,16 @@ Faculties are nouns naming capacities; phases are their verb forms: evaluation/e
 ### Core package
 | File | Change |
 |------|--------|
-| `cognitive-loop/src/lib/cognitive-loop.ts` | Rename → `mind.ts`, rewrite |
+| `cognitive-loop/src/lib/cognitive-loop.ts` | Update method names (`tick` → `step`, `tickCount` → `stepCount`); file stays |
 | `cognitive-loop/src/lib/topology.ts` | Rename → `circuit.ts`, rewrite |
 | `cognitive-loop/src/lib/domain-adapter.ts` | Update `.perceive()` → `.sense()` |
 | `cognitive-loop/src/lib/tick-trace.ts` | Rename → `step-trace.ts`, rewrite |
-| `cognitive-loop/src/lib/signal.ts` | Update `CycleStage` → `Phase` |
-| `cognitive-loop/src/lib/defaults.ts` | Rename exports |
+| `cognitive-loop/src/lib/signal.ts` | Update `CycleStage` → `Phase`, phase names |
+| `cognitive-loop/src/lib/defaults.ts` | Rename exports (faculty-aligned names) |
 | `cognitive-loop/src/lib/ablation.ts` | Rename → `knockout.ts`, rewrite |
-| `cognitive-loop/src/lib/cognitive-loop.spec.ts` | Rename → `mind.spec.ts`, rewrite |
+| `cognitive-loop/src/lib/cognitive-loop.spec.ts` | Update for renamed types and methods; file stays |
 | `cognitive-loop/src/lib/ablation.spec.ts` | Rename → `knockout.spec.ts`, rewrite |
-| `cognitive-loop/src/index.ts` | Update barrel paths |
-
-### demo-forager
-`domain/topology.ts`, `domain/adapter.ts`, `hooks/useSimulation.ts`, `components/CognitiveRing.tsx`, `components/AblationBar.tsx`, `components/NarrativePanel.tsx`, `components/WorldPanel.tsx`, `components/BodyPanel.tsx`
-
-Consumer-specific renames: `ForagerLoop` → `ForagerMind`, `createForagerLoop()` → `createForagerMind()`, `.loop` field → `.mind` field.
-
-### demo-viz
-`hooks/use-cognitive-loop.ts`, `hooks/use-market-pulse.ts`, `hooks/use-ablation-study.ts`, `components/cognitive-loop/signal-bus-viz.tsx`, `components/cognitive-loop/pipeline-flow.tsx`, `components/ablation/trace-detail.tsx`, `components/ablation/comparison-table.tsx`
-
-### demo-vigil
-`pipeline/create-monitor.ts`, `app/use-monitor.ts`, `app/components/tick-inspector.tsx`, `app/components/signal-chart.tsx`, `app/components/narrative-panel.tsx`, `app/components/cognitive-state.tsx`
+| `cognitive-loop/src/index.ts` | Update barrel exports and paths |
 
 ### Docs
 `cognitive-loop/README.md`
@@ -254,7 +256,7 @@ Consumer-specific renames: `ForagerLoop` → `ForagerMind`, `createForagerLoop()
 
 ## Migration Strategy
 
-Clean break — no backward-compatible aliases. This is pre-1.0 and all consumers are in-repo.
+Clean break — no backward-compatible aliases. This is pre-1.0 and `@celom/cognitive-loop` has no in-repo consumers (demo packages were removed in commit `9f0376f`). The rename touches only the `cognitive-loop` package and its tests.
 
 Single atomic commit. A partial rename won't compile.
 
