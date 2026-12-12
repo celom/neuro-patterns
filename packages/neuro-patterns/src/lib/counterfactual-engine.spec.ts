@@ -7,7 +7,6 @@ import {
   stochasticGenerator,
   absoluteContrast,
   outcomesAsTraces,
-  COUNTERFACTUAL_ENGINE,
   type Intervention,
   type Scenario,
   type GenerationContext,
@@ -496,35 +495,5 @@ describe('Counterfactual Engine', () => {
 
     const outcomes = engine.evaluate(0, emptyContext());
     expect(outcomes.length).toBe(7);
-  });
-
-  // 24. Pattern descriptor completeness
-  it('pattern descriptor has all required fields', () => {
-    expect(COUNTERFACTUAL_ENGINE.name).toBe('Repertoire of Counterfactuals');
-    expect(COUNTERFACTUAL_ENGINE.intent).toBeTruthy();
-    expect(COUNTERFACTUAL_ENGINE.motivation).toBeTruthy();
-    expect(Object.keys(COUNTERFACTUAL_ENGINE.participants).length).toBeGreaterThanOrEqual(5);
-    expect(COUNTERFACTUAL_ENGINE.collaborations.length).toBeGreaterThan(0);
-    expect(COUNTERFACTUAL_ENGINE.consequences.benefits.length).toBeGreaterThan(0);
-    expect(COUNTERFACTUAL_ENGINE.consequences.liabilities.length).toBeGreaterThan(0);
-    expect(COUNTERFACTUAL_ENGINE.knownUses.length).toBeGreaterThan(0);
-  });
-
-  // 25. relatedPatterns includes all existing patterns
-  it('relatedPatterns includes all existing patterns', () => {
-    const expected = [
-      'Predictive Loop',
-      'Pandemonium Engine',
-      'Global Workspace Broadcast',
-      'Memory Consolidation Loop',
-      'Heterophenomenological Observer',
-      'Adaptive Repertoire',
-      'Neuromodulatory Dial',
-      'Narrative Self Aggregator',
-      'Intentional Stance Adapter',
-    ];
-    for (const name of expected) {
-      expect(COUNTERFACTUAL_ENGINE.relatedPatterns).toContain(name);
-    }
   });
 });

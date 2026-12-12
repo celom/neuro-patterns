@@ -8,7 +8,6 @@ import {
   norepinephrineToPrecisionGain,
   acetylcholineToLearningRate,
   serotoninToTemporalWindow,
-  NEUROMODULATORY_DIAL,
   CHANNELS,
   type DialConfig,
 } from './neuromodulatory-dial.js';
@@ -527,39 +526,6 @@ describe('Neuromodulatory Dial', () => {
     // All phasic levels should be zero
     for (const ch of CHANNELS) {
       expect(dial.state[ch].phasic).toBe(0);
-    }
-  });
-
-  // -----------------------------------------------------------------------
-  // 24. Pattern descriptor completeness
-  // -----------------------------------------------------------------------
-  it('pattern descriptor has all required fields', () => {
-    expect(NEUROMODULATORY_DIAL.name).toBe('Neuromodulatory Dial');
-    expect(NEUROMODULATORY_DIAL.intent).toBeTruthy();
-    expect(NEUROMODULATORY_DIAL.motivation).toBeTruthy();
-    expect(Object.keys(NEUROMODULATORY_DIAL.participants)).toHaveLength(5);
-    expect(NEUROMODULATORY_DIAL.collaborations.length).toBeGreaterThan(0);
-    expect(NEUROMODULATORY_DIAL.consequences.benefits.length).toBeGreaterThan(0);
-    expect(NEUROMODULATORY_DIAL.consequences.liabilities.length).toBeGreaterThan(0);
-    expect(NEUROMODULATORY_DIAL.knownUses.length).toBeGreaterThan(0);
-    expect(NEUROMODULATORY_DIAL.relatedPatterns.length).toBeGreaterThan(0);
-  });
-
-  // -----------------------------------------------------------------------
-  // 25. relatedPatterns includes all 7 existing patterns
-  // -----------------------------------------------------------------------
-  it('relatedPatterns includes all existing patterns', () => {
-    const expected = [
-      'Predictive Loop',
-      'Pandemonium Engine',
-      'Global Workspace Broadcast',
-      'Memory Consolidation Loop',
-      'Heterophenomenological Observer',
-      'Adaptive Repertoire',
-      'Narrative Self Aggregator',
-    ];
-    for (const name of expected) {
-      expect(NEUROMODULATORY_DIAL.relatedPatterns).toContain(name);
     }
   });
 });

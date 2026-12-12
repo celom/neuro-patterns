@@ -9,7 +9,6 @@ import {
   draftsAsSelfReport,
   attentionGainForDimension,
   APPRAISAL_DIMENSIONS,
-  AFFERENT_TRANSDUCER,
   type TransductionCheck,
   type DraftStrategy,
   type AfferentTransducerConfig,
@@ -682,45 +681,5 @@ describe('Afferent Transducer', () => {
 
     // NE should have been boosted, increasing precision
     expect(precision).toBeGreaterThan(baselinePrecision);
-  });
-
-  // -----------------------------------------------------------------------
-  // 24. Pattern descriptor
-  // -----------------------------------------------------------------------
-  it('24. pattern descriptor has all required fields', () => {
-    expect(AFFERENT_TRANSDUCER.name).toBe('Afferent Transducer');
-    expect(AFFERENT_TRANSDUCER.intent).toBeTruthy();
-    expect(AFFERENT_TRANSDUCER.motivation).toBeTruthy();
-    expect(Object.keys(AFFERENT_TRANSDUCER.participants)).toHaveLength(7);
-    expect(AFFERENT_TRANSDUCER.collaborations.length).toBeGreaterThan(0);
-    expect(
-      AFFERENT_TRANSDUCER.consequences.benefits.length
-    ).toBeGreaterThan(0);
-    expect(
-      AFFERENT_TRANSDUCER.consequences.liabilities.length
-    ).toBeGreaterThan(0);
-    expect(AFFERENT_TRANSDUCER.knownUses.length).toBeGreaterThan(0);
-    expect(AFFERENT_TRANSDUCER.relatedPatterns.length).toBeGreaterThan(0);
-  });
-
-  // -----------------------------------------------------------------------
-  // 25. relatedPatterns
-  // -----------------------------------------------------------------------
-  it('25. relatedPatterns lists all existing patterns', () => {
-    const expected = [
-      'Predictive Loop',
-      'Pandemonium Engine',
-      'Global Workspace Broadcast',
-      'Memory Consolidation Loop',
-      'Heterophenomenological Observer',
-      'Adaptive Repertoire',
-      'Neuromodulatory Dial',
-      'Narrative Self Aggregator',
-      'Repertoire of Counterfactuals',
-      'Intentional Stance Adapter',
-    ];
-    for (const name of expected) {
-      expect(AFFERENT_TRANSDUCER.relatedPatterns).toContain(name);
-    }
   });
 });

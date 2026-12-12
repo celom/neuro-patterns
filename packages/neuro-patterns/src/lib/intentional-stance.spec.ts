@@ -6,7 +6,6 @@ import {
   errorMinimizationDesire,
   linearRationalizer,
   stanceAsSelfReport,
-  INTENTIONAL_STANCE_ADAPTER,
   type BehaviorTap,
   type Belief,
   type Desire,
@@ -484,49 +483,6 @@ describe('Intentional Stance Adapter', () => {
       const badReport = stanceAsSelfReport(badAdapter);
 
       expect(goodReport.confidence).toBeGreaterThan(badReport.confidence);
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // Pattern descriptor
-  // -----------------------------------------------------------------------
-  describe('pattern descriptor', () => {
-    it('has all required fields', () => {
-      expect(INTENTIONAL_STANCE_ADAPTER.name).toBe(
-        'Intentional Stance Adapter'
-      );
-      expect(INTENTIONAL_STANCE_ADAPTER.intent).toBeTruthy();
-      expect(INTENTIONAL_STANCE_ADAPTER.motivation).toBeTruthy();
-      expect(
-        Object.keys(INTENTIONAL_STANCE_ADAPTER.participants).length
-      ).toBeGreaterThanOrEqual(5);
-      expect(
-        INTENTIONAL_STANCE_ADAPTER.collaborations.length
-      ).toBeGreaterThan(0);
-      expect(
-        INTENTIONAL_STANCE_ADAPTER.consequences.benefits.length
-      ).toBeGreaterThan(0);
-      expect(
-        INTENTIONAL_STANCE_ADAPTER.consequences.liabilities.length
-      ).toBeGreaterThan(0);
-      expect(INTENTIONAL_STANCE_ADAPTER.knownUses.length).toBeGreaterThan(0);
-    });
-
-    it('relatedPatterns includes all existing patterns', () => {
-      const expected = [
-        'Predictive Loop',
-        'Pandemonium Engine',
-        'Global Workspace Broadcast',
-        'Memory Consolidation Loop',
-        'Heterophenomenological Observer',
-        'Adaptive Repertoire',
-        'Neuromodulatory Dial',
-        'Narrative Self Aggregator',
-        'Repertoire of Counterfactuals',
-      ];
-      for (const name of expected) {
-        expect(INTENTIONAL_STANCE_ADAPTER.relatedPatterns).toContain(name);
-      }
     });
   });
 });

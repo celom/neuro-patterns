@@ -185,7 +185,6 @@ neuro-patterns/
     neuro-patterns/           # core library
       src/
         lib/
-          neural-pattern.ts           # base NeuralPattern<T> type
           predictive-loop.ts          # Pattern #1
           pandemonium.ts              # Pattern #2
           global-workspace.ts         # Pattern #3

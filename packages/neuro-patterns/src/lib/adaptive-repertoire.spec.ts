@@ -10,7 +10,6 @@ import {
   hebbianDiversity,
   createHomeostaticRegulator,
   memberAsDemon,
-  ADAPTIVE_REPERTOIRE,
 } from './adaptive-repertoire.js';
 import { createPandemonium, winnerTakeAll } from './pandemonium.js';
 
@@ -437,48 +436,6 @@ describe('Adaptive Repertoire', () => {
       expect(bids).toHaveLength(1);
       expect(bids[0].output).toBe(100);
       expect(bids[0].strength).toBe(0.9);
-    });
-  });
-
-  describe('pattern descriptor', () => {
-    it('has all required NeuralPattern fields', () => {
-      expect(ADAPTIVE_REPERTOIRE.name).toBe('Adaptive Repertoire');
-      expect(ADAPTIVE_REPERTOIRE.intent).toBeTruthy();
-      expect(ADAPTIVE_REPERTOIRE.motivation).toBeTruthy();
-      expect(Object.keys(ADAPTIVE_REPERTOIRE.participants).length).toBeGreaterThanOrEqual(5);
-      expect(ADAPTIVE_REPERTOIRE.collaborations.length).toBeGreaterThanOrEqual(3);
-      expect(ADAPTIVE_REPERTOIRE.consequences.benefits.length).toBeGreaterThanOrEqual(3);
-      expect(ADAPTIVE_REPERTOIRE.consequences.liabilities.length).toBeGreaterThanOrEqual(3);
-      expect(ADAPTIVE_REPERTOIRE.knownUses.length).toBeGreaterThanOrEqual(4);
-    });
-
-    it('references all existing patterns in relatedPatterns', () => {
-      const existingPatterns = [
-        'Pandemonium Engine',
-        'Global Workspace Broadcast',
-        'Predictive Loop',
-        'Memory Consolidation Loop',
-        'Heterophenomenological Observer',
-      ];
-
-      for (const pattern of existingPatterns) {
-        expect(ADAPTIVE_REPERTOIRE.relatedPatterns).toContain(pattern);
-      }
-    });
-
-    it('names all load-bearing participants', () => {
-      const participants = ADAPTIVE_REPERTOIRE.participants;
-
-      expect(participants.contribution.name).toBeTruthy();
-      expect(participants.contribution.role).toBeTruthy();
-      expect(participants.repertoireMember.name).toBeTruthy();
-      expect(participants.repertoireMember.role).toBeTruthy();
-      expect(participants.crossCheckAggregator.name).toBeTruthy();
-      expect(participants.crossCheckAggregator.role).toBeTruthy();
-      expect(participants.diversityStrategy.name).toBeTruthy();
-      expect(participants.diversityStrategy.role).toBeTruthy();
-      expect(participants.repertoire.name).toBeTruthy();
-      expect(participants.repertoire.role).toBeTruthy();
     });
   });
 });

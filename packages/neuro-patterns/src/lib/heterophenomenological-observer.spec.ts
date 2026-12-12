@@ -3,7 +3,6 @@ import {
   absoluteDivergence,
   confidenceWeightedDivergence,
   thresholdDivergence,
-  HETEROPHENOMENOLOGICAL_OBSERVER,
 } from './heterophenomenological-observer.js';
 
 describe('Heterophenomenological Observer', () => {
@@ -479,42 +478,6 @@ describe('Heterophenomenological Observer', () => {
       expect(observer.observations()[0].content).toBe(100);
       // Signals DID fire — proving observe() ran real work
       expect(signals.length).toBeGreaterThan(0);
-    });
-  });
-
-  describe('pattern descriptor', () => {
-    it('has the correct name and all participant roles', () => {
-      expect(HETEROPHENOMENOLOGICAL_OBSERVER.name).toBe(
-        'Heterophenomenological Observer'
-      );
-      expect(HETEROPHENOMENOLOGICAL_OBSERVER.intent).toBeTruthy();
-      expect(HETEROPHENOMENOLOGICAL_OBSERVER.motivation).toBeTruthy();
-      const participantKeys = Object.keys(
-        HETEROPHENOMENOLOGICAL_OBSERVER.participants
-      );
-      expect(participantKeys).toEqual(
-        expect.arrayContaining([
-          'selfReport',
-          'observation',
-          'divergence',
-          'divergenceStrategy',
-          'counterfactualProbe',
-          'modulationSignal',
-          'observer',
-        ])
-      );
-      expect(HETEROPHENOMENOLOGICAL_OBSERVER.collaborations).toHaveLength(5);
-      expect(HETEROPHENOMENOLOGICAL_OBSERVER.consequences.benefits).toHaveLength(5);
-      expect(HETEROPHENOMENOLOGICAL_OBSERVER.consequences.liabilities).toHaveLength(6);
-      expect(HETEROPHENOMENOLOGICAL_OBSERVER.knownUses).toHaveLength(5);
-    });
-
-    it('references all existing patterns in relatedPatterns', () => {
-      const related = HETEROPHENOMENOLOGICAL_OBSERVER.relatedPatterns;
-      expect(related).toContain('Pandemonium Engine');
-      expect(related).toContain('Global Workspace Broadcast');
-      expect(related).toContain('Predictive Loop');
-      expect(related).toContain('Memory Consolidation Loop');
     });
   });
 });

@@ -13,7 +13,6 @@ import {
   narrativeAsSelfReport,
   narrativeAsConsolidationTarget,
   _resetEpisodeCounter,
-  NARRATIVE_SELF,
   type Episode,
   type EditorialStrategy,
 } from './narrative-self.js';
@@ -487,39 +486,6 @@ describe('Narrative Self Aggregator', () => {
     target.consolidate([]);
     expect(reconstructed).toBe(true);
     expect(self.currentState).not.toBeNull();
-  });
-
-  // -----------------------------------------------------------------------
-  // Pattern descriptor
-  // -----------------------------------------------------------------------
-  it('pattern descriptor has all required fields', () => {
-    expect(NARRATIVE_SELF.name).toBe('Narrative Self Aggregator');
-    expect(NARRATIVE_SELF.intent).toBeTruthy();
-    expect(NARRATIVE_SELF.motivation).toBeTruthy();
-    expect(Object.keys(NARRATIVE_SELF.participants)).toHaveLength(6);
-    expect(NARRATIVE_SELF.collaborations.length).toBeGreaterThan(0);
-    expect(NARRATIVE_SELF.consequences.benefits.length).toBeGreaterThan(0);
-    expect(NARRATIVE_SELF.consequences.liabilities.length).toBeGreaterThan(0);
-    expect(NARRATIVE_SELF.knownUses.length).toBeGreaterThan(0);
-    expect(NARRATIVE_SELF.relatedPatterns.length).toBeGreaterThan(0);
-  });
-
-  // -----------------------------------------------------------------------
-  // relatedPatterns
-  // -----------------------------------------------------------------------
-  it('relatedPatterns includes existing patterns and Neuromodulatory Dial', () => {
-    const expected = [
-      'Memory Consolidation Loop',
-      'Heterophenomenological Observer',
-      'Pandemonium Engine',
-      'Global Workspace Broadcast',
-      'Predictive Loop',
-      'Adaptive Repertoire',
-      'Neuromodulatory Dial',
-    ];
-    for (const name of expected) {
-      expect(NARRATIVE_SELF.relatedPatterns).toContain(name);
-    }
   });
 
   // -----------------------------------------------------------------------
