@@ -10,7 +10,7 @@ npm install @celom/neuro-patterns
 
 ## What this is
 
-A TypeScript library that catalogs 12 design patterns for cognitive and neural architectures. Each pattern is a composable, substrate-independent building block grounded in neuroscience, philosophy of mind, and distributed systems theory.
+A TypeScript library that catalogs 11 design patterns for cognitive and neural architectures. Each pattern is a composable, substrate-independent building block grounded in neuroscience, philosophy of mind, and distributed systems theory.
 
 ## Patterns
 
@@ -31,16 +31,40 @@ A TypeScript library that catalogs 12 design patterns for cognitive and neural a
 ## Usage
 
 ```typescript
-import { createPredictiveLoop, createPandemoniumEngine } from '@celom/neuro-patterns';
+import {
+  createPandemonium,
+  createPredictiveHierarchy,
+  softmax,
+  type Demon,
+  type PredictiveLayer,
+} from '@celom/neuro-patterns';
 
-// Create a predictive loop with 3 layers
-const loop = createPredictiveLoop({ layers: 3 });
+// A layer that learns the level of its input
+function levelLayer(rate: number): PredictiveLayer<number> {
+  let level = 0;
+  return {
+    predict: () => level,
+    computeError: (prediction, actual) => actual - prediction,
+    update(error, precision = 1) {
+      level += error * rate * precision;
+    },
+  };
+}
 
-// Create a pandemonium engine with competing specialists
-const engine = createPandemoniumEngine({
-  demons: [specialist1, specialist2],
-  inhibitionStrategy: 'winner-takes-all',
-});
+// Predictive Loop: predictions flow top-down, errors bottom-up
+const hierarchy = createPredictiveHierarchy([levelLayer(0.5)]);
+hierarchy.setPrecision(0.8); // weight on prediction errors
+hierarchy.process(10); // 4: one sweep moved the level toward 10
+
+// Pandemonium Engine: demons bid, an inhibition strategy resolves the competition
+const demons: Demon<number, string>[] = [
+  { evaluate: (n) => ({ output: 'even', strength: n % 2 === 0 ? 0.9 : 0.1 }) },
+  { evaluate: (n) => ({ output: 'odd', strength: n % 2 === 0 ? 0.1 : 0.9 }) },
+];
+const strategy = softmax<string>(0.5);
+const pandemonium = createPandemonium(demons, strategy);
+pandemonium.compete(4); // both bids; 'even' holds 0.83 of the strength
+strategy.setTemperature(0.1); // the next compete() gives 'even' over 0.99
 ```
 
 All patterns compose through TypeScript generics — see the [full documentation](https://github.com/celom/neuro-patterns) for composition examples.

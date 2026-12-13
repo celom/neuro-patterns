@@ -52,7 +52,7 @@ Collects a system's self-reports and external observations as parallel data stre
 
 ### Adaptive Repertoire
 
-A diverse population of cooperative members each contribute a weighted output. A cross-check aggregator combines them so that uncorrelated errors cancel, while a diversity strategy prevents groupthink collapse. The dual of competitive selection: where Pandemonium asks "which one is best?", the Repertoire asks "what do they agree on?"
+A diverse population of cooperative members each contribute an output. The repertoire holds one weight per member: a diversity strategy revises the weights every cycle, scaled by an adjustable learning rate, and they persist across cycles. A cross-check aggregator combines the weighted outputs so that uncorrelated errors cancel. The dual of competitive selection: where Pandemonium asks "which one is best?", the Repertoire asks "what do they agree on?"
 
 **Think of it like:** A jury deliberation. Each juror has their own biases and blind spots, but if their errors are independent, the majority vote is more reliable than any individual. The key is maintaining diversity -- if all jurors read the same news source, the ensemble advantage disappears.
 
@@ -60,7 +60,7 @@ A diverse population of cooperative members each contribute a weighted output. A
 
 ### Neuromodulatory Dial
 
-Four-channel gain modulation (dopamine, norepinephrine, acetylcholine, serotonin) that reconfigures the operating parameters of all other patterns without carrying specific content. Each channel has tonic (slow baseline) and phasic (fast transient) dynamics, cross-channel interaction rules, and homeostatic drift toward set-points.
+Four-channel gain modulation (dopamine, norepinephrine, acetylcholine, serotonin) that sets operating parameters of other patterns without carrying specific content. Gain functions write each channel's level to a parameter: softmax temperature (Pandemonium), precision (Predictive Loop), learning rate (Adaptive Repertoire), replay temporal window (Memory Consolidation), check gain (Afferent Transducer). Each channel has tonic (slow baseline) and phasic (fast transient) dynamics, cross-channel interaction rules, and homeostatic drift toward set-points.
 
 **Think of it like:** The lighting and temperature controls in a concert hall. They don't play music themselves, but they change how the music sounds and feels. Turn up the "urgency" dial (norepinephrine) and every performer plays more precisely; turn up the "reward" dial (dopamine) and the selection of who gets to solo becomes sharper.
 
@@ -84,7 +84,7 @@ Enables decoupled modal reasoning: generates hypothetical scenarios via interven
 
 ### Intentional Stance Adapter
 
-Wraps any subsystem and attributes beliefs, desires, and intentions to it from observed behavior, enabling prediction via the rationality assumption. When predictions fail, the adapter mechanically demotes through Dennett's stance hierarchy (intentional → design → physical). Purely observational -- the adapter has no side effects on the wrapped system.
+Wraps any subsystem, attributes beliefs and desires to it from observed behavior, and predicts its behavior with the predictor of the current stance: a rationalizer at the intentional stance, optional design and physical predictors below it. When the current stance's windowed accuracy falls below a threshold, the adapter demotes one stance down Dennett's hierarchy (intentional → design → physical), skipping stances without a predictor; it promotes when the next higher stance predicts accurately again. Purely observational -- the adapter has no side effects on the wrapped system.
 
 **Think of it like:** A wildlife biologist watching a crow and saying "it *wants* the food and *believes* the stick can reach it." The biologist doesn't claim the crow has a philosophy degree -- but the belief-desire framework predicts the crow's next move better than describing its neurons. If the framework stops working, the biologist falls back to describing the crow's mechanisms.
 
@@ -92,7 +92,7 @@ Wraps any subsystem and attributes beliefs, desires, and intentions to it from o
 
 ### Afferent Transducer
 
-Translates raw sensory input into pattern-native signals through independent appraisal dimension checks (valence, arousal, novelty, goal-relevance, conflict). Each check maps to a specific nucleus-to-modulator projection pathway, producing an appraisal profile that routes to downstream patterns without cross-dimensional access.
+Translates raw sensory input into pattern-native signals through independent appraisal dimension checks (valence, arousal, novelty, goal-relevance, conflict). Each check reads only the raw input and maps to a specific nucleus-to-modulator projection pathway. A draft strategy turns the checked dimensions into candidate interpretations. The default router blends, by salience, the drafts that survive an optional Pandemonium inhibition strategy into one appraisal profile, and routes it as Dial drives, workspace salience and demon modifiers.
 
 **Think of it like:** A border checkpoint with five independent inspectors -- each stamps the package for one dimension (dangerous? urgent? novel? relevant? conflicting?) without seeing each other's stamps. Only after all stamps are collected does the routing clerk decide where to send the package.
 
@@ -100,7 +100,7 @@ Translates raw sensory input into pattern-native signals through independent app
 
 ## Composition
 
-The patterns compose. This is not an accident -- it's a design principle. Every pattern specifies how it wires to the others, and the library validates these compositions with integration tests (26 composition seams tested).
+The patterns compose. This is not an accident -- it's a design principle. Every pattern specifies how it wires to the others.
 
 A full pipeline might look like:
 
@@ -110,48 +110,44 @@ Adaptive Repertoire  →  Pandemonium Engine  →  Global Workspace  →  Memory
    population)              contender)             all modules)           over time)               model)
 ```
 
-With the **Neuromodulatory Dial** adjusting operating parameters across all patterns, the **Narrative Self Aggregator** constructing revisable identity from memory traces, the **Repertoire of Counterfactuals** exploring hypothetical alternatives through decoupled simulation, the **Intentional Stance Adapter** attributing beliefs and desires to any subsystem, the **Afferent Transducer** translating raw input into appraisal-routed signals, and the **Heterophenomenological Observer** monitoring everything for self-report / observation divergence.
+With the **Neuromodulatory Dial** adjusting operating parameters of other patterns, the **Narrative Self Aggregator** constructing revisable identity from memory traces, the **Repertoire of Counterfactuals** exploring hypothetical alternatives through decoupled simulation, the **Intentional Stance Adapter** attributing beliefs and desires to any subsystem, the **Afferent Transducer** translating raw input into appraisal-routed signals, and the **Heterophenomenological Observer** monitoring everything for self-report / observation divergence.
 
-Validated composition seams include:
+`composition.spec.ts` tests these seams:
 
-- **Competition → Broadcast:** Pandemonium winners feed into Global Workspace ignition
-- **Broadcast → Buffering:** Workspace broadcasts are encoded into the experience buffer
+- **Competition → Broadcast → Buffering:** The winning Pandemonium bid is broadcast by the Global Workspace and encoded into the experience buffer
+- **Workspace competition → Buffering:** `Workspace.compete()` polls specialists' proposals; the winner reaches the buffer encoder
 - **Buffering → Learning:** Consolidated replays train the predictive hierarchy
-- **Nursery → Arena:** Repertoire members graduate into Pandemonium demons via `memberAsDemon()`
-- **Observer → Any subsystem:** Divergence detection and modulation feedback compose with all patterns
-- **Temporal decoupling:** Early broadcasts influence later learning through memory replay
-- **Dial → All patterns:** Gain functions bridge modulatory channels to pattern parameters (DA→temperature, NE→precision, ACh→learning rate, 5-HT→temporal window)
-- **Memory → Narrative:** Consolidation buffer traces feed into narrative segmentation and editorial reconstruction
+- **Full pipeline:** Competition → broadcast → consolidation → learning
+- **Temporal decoupling:** Uniform replay keeps early broadcasts in the model; recent-only replay forgets them
+- **Observer + Pandemonium:** Bid strength as self-report against measured output quality
+- **Observer + Predictive Loop:** Training error as self-report against held-out error
+- **Observer → Predictive Loop:** Divergence-driven precision modulation damps an oscillating model
+- **Nursery → Arena:** Repertoire training changes which demon wins; `repertoireAsDemons()` bids with the trained weights
+- **Observer + Repertoire:** Diversity collapse detected as a drop in disagreement
+- **Dial → Pandemonium:** DA sets the softmax temperature; the winning bid's share rises
+- **Observer → Dial → Predictive Loop:** Divergence drives NE; NE sets precision and the update per sweep
+- **Dial → Repertoire:** ACh sets the learning rate and the weight change per cycle
+- **Dial → Memory (window):** 5-HT sets the replay temporal window; older traces become eligible
+- **Dial → Memory (gate):** A gate reading Dial state passes consolidation depth to a durable target
+- **Dial → four patterns:** One tick sets temperature, precision, learning rate and temporal window
+- **Memory → Narrative:** Buffer trace timestamps set episode boundaries
 - **Narrative → Observer:** Coherence scores become self-reports for confabulation detection
-- **Narrative → Consolidation:** Narrative reconstruction triggered during offline replay
+- **Narrative → Consolidation:** A replay cycle reconstructs the narrative
+- **Dial → Narrative:** A DA gain function scales episode salience through a caller-supplied editorial strategy
 - **Predictive Loop → Counterfactuals:** Trained layers serve as decoupled simulators (predict without update)
-- **Counterfactuals → Memory:** High-contrastive outcomes become high-priority traces for consolidation
+- **Counterfactuals → Memory:** The highest-contrast outcome becomes the highest-arousal trace and is replayed first
 - **Narrative → Counterfactuals:** Episode boundaries serve as branch points for hypothetical scenarios
-- **Observer → Counterfactuals:** Divergence magnitudes drive error-based scenario generation
-- **Dial → Counterfactuals:** DA modulates exploration breadth for scenario generation
+- **Observer → Counterfactuals:** Divergence magnitudes select scenarios via `divergenceDrivenGenerator()`
+- **Dial → Counterfactuals:** DA level sets exploration breadth for scenario generation
 - **Intentional Stance → Observer:** Prediction accuracy as self-report for divergence detection
-- **Intentional Stance + Counterfactuals:** Adapter interprets simulated (counterfactual) behavior
+- **Intentional Stance + Counterfactuals:** Adapter predicts the next simulated (counterfactual) outcome
 - **Intentional Stance wraps Pandemonium:** BehaviorTap observes competition outcomes without side effects
-- **Transducer → Dial → Predictive Loop:** Arousal drives NE, NE modulates precision
-- **Transducer → Global Workspace:** Salience-gated broadcast via appraisalAsBroadcast
-- **Transducer → Pandemonium:** Appraisal modulates demon strengths
-- **Dial ↔ Transducer:** Bidirectional gain modulation
+- **Transducer → Dial → Predictive Loop:** Arousal drives NE; NE sets precision and the update per sweep
+- **Transducer → Global Workspace:** The higher-salience appraisal wins the broadcast via `appraisalAsBroadcast()`
+- **Transducer → Pandemonium:** Appraised arousal decides which demon wins
+- **Dial ↔ Transducer:** Arousal drives NE; NE gain amplifies the next appraisal
 - **Transducer → Observer:** Drafts as self-reports for divergence detection
-
-## Pattern format
-
-Each pattern follows a consistent template:
-
-| Field | Description |
-|---|---|
-| **Name** | A concise, memorable identifier |
-| **Intent** | The problem the pattern solves |
-| **Motivation** | The forces that make it necessary |
-| **Participants** | The roles each component plays |
-| **Collaborations** | How participants interact at runtime |
-| **Consequences** | Benefits and liabilities (trade-offs) |
-| **Known Uses** | Real-world models and papers |
-| **Related Patterns** | Connections to other patterns in the catalog |
+- **Transducer → Memory:** `appraisalToSomaticMarker()` keeps valence in the trace marker
 
 ## Architectural principles
 
@@ -167,23 +163,26 @@ Each pattern follows a consistent template:
 # install dependencies
 bun install
 
-# build
+# build the library
 bunx nx build neuro-patterns
 
-# test (268 tests across 14 spec files + composition tests)
+# test the library
 bunx nx test neuro-patterns
 
-# lint & typecheck
-bunx nx run-many -t lint test build typecheck
+# build, typecheck, lint and test both packages
+bunx nx run-many -t build typecheck lint test
 ```
+
+Each pattern has a spec file beside its source, and `composition.spec.ts` tests the seams between patterns. The `cognitive-loop` specs cover the tick engine and ablation studies.
 
 ## Project structure
 
 ```
 neuro-patterns/
   packages/
-    neuro-patterns/           # core library
+    neuro-patterns/           # core library (@celom/neuro-patterns)
       src/
+        index.ts                      # public exports
         lib/
           predictive-loop.ts          # Pattern #1
           pandemonium.ts              # Pattern #2
@@ -196,15 +195,25 @@ neuro-patterns/
           counterfactual-engine.ts    # Pattern #9
           intentional-stance.ts       # Pattern #10
           afferent-transducer.ts      # Pattern #11
+          <pattern>.spec.ts           # one spec per pattern
           composition.spec.ts         # cross-pattern integration tests
-          use-case-student-assistant.spec.ts           # isolated use-case tests
-          use-case-student-assistant-evolution.spec.ts # temporal evolution tests
+    cognitive-loop/           # tick engine wiring the patterns (@celom/cognitive-loop)
+      src/
+        index.ts                      # public exports
+        lib/
+          cognitive-loop.ts           # tick engine
+          topology.ts                 # topology builder
+          defaults.ts                 # no-op pattern defaults
+          domain-adapter.ts           # perceive/act boundary
+          signal.ts                   # signal bus
+          tick-trace.ts               # per-tick trace
+          ablation.ts                 # ablation studies
   nx.json                     # Nx workspace config
   package.json                # root workspace
 ```
 
-This is an [Nx](https://nx.dev) monorepo using TypeScript, Vite, and Vitest.
+This is an [Nx](https://nx.dev) monorepo using Bun, TypeScript, Vite, and Vitest.
 
 ## License
 
-MIT
+Apache-2.0. See [LICENSE](LICENSE).
