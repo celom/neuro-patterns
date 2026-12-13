@@ -14,15 +14,11 @@ import {
   type GainFunction,
 } from './neuromodulatory-dial.js';
 
-// ---------------------------------------------------------------------------
-// Test-local helpers
-// ---------------------------------------------------------------------------
-
-/** Create a minimal config with all channels at the given tonic level. */
+/** Every channel at `tonic`, decay 0.8 (threshold 0.01), no drift, gains, or rules. */
 function minimalConfig(tonic = 0.5): DialConfig {
   const channelState = { tonic };
   const decayConfig = { rate: 0.8, threshold: 0.01 };
-  const homeoConfig = { setPoint: tonic, rate: 0 }; // no homeostatic drift
+  const homeoConfig = { setPoint: tonic, rate: 0 };
 
   return {
     initialState: {
@@ -49,9 +45,6 @@ function minimalConfig(tonic = 0.5): DialConfig {
 }
 
 describe('Neuromodulatory Dial', () => {
-  // -----------------------------------------------------------------------
-  // 1. Initial state
-  // -----------------------------------------------------------------------
   it('initial state matches config for all 4 channels', () => {
     const config = createDefaultDialConfig();
     const dial = createDialController(config);
@@ -66,9 +59,6 @@ describe('Neuromodulatory Dial', () => {
     }
   });
 
-  // -----------------------------------------------------------------------
-  // 2-3. Tonic and phasic drives
-  // -----------------------------------------------------------------------
   it('tonic drive adjusts tonic level', () => {
     const dial = createDialController(minimalConfig(0.5));
     dial.drive({
@@ -84,7 +74,6 @@ describe('Neuromodulatory Dial', () => {
 
   it('phasic drive adjusts phasic level', () => {
     const config = minimalConfig(0.5);
-    // Disable decay for this test
     config.decay.dopamine = { rate: 1.0, threshold: 0 };
     const dial = createDialController(config);
 
@@ -99,9 +88,6 @@ describe('Neuromodulatory Dial', () => {
     expect(dial.state.dopamine.phasic).toBe(0.5);
   });
 
-  // -----------------------------------------------------------------------
-  // 4. Effective = clamp(tonic + phasic, 0, 1)
-  // -----------------------------------------------------------------------
   it('effective level equals clamped tonic + phasic', () => {
     const config = minimalConfig(0.7);
     config.decay.dopamine = { rate: 1.0, threshold: 0 };
@@ -115,13 +101,10 @@ describe('Neuromodulatory Dial', () => {
     });
     dial.tick();
 
-    // tonic=0.7, phasic=0.5, raw sum=1.2, clamped to 1.0
+    // 0.7 + 0.5 = 1.2, clamped to 1
     expect(dial.state.dopamine.effective).toBe(1);
   });
 
-  // -----------------------------------------------------------------------
-  // 5. Phasic decay each tick
-  // -----------------------------------------------------------------------
   it('phasic level decays each tick', () => {
     const config = minimalConfig(0.5);
     config.decay.dopamine = { rate: 0.5, threshold: 0 };
@@ -142,9 +125,6 @@ describe('Neuromodulatory Dial', () => {
     expect(dial.state.dopamine.phasic).toBeCloseTo(0.2, 5); // 0.4 * 0.5
   });
 
-  // -----------------------------------------------------------------------
-  // 6. Phasic threshold snap-to-zero
-  // -----------------------------------------------------------------------
   it('phasic snaps to zero when below threshold', () => {
     const config = minimalConfig(0.5);
     config.decay.dopamine = { rate: 0.5, threshold: 0.1 };
@@ -161,9 +141,6 @@ describe('Neuromodulatory Dial', () => {
     expect(dial.state.dopamine.phasic).toBe(0);
   });
 
-  // -----------------------------------------------------------------------
-  // 7. Homeostatic drift toward set-point
-  // -----------------------------------------------------------------------
   it('tonic drifts toward homeostatic set-point', () => {
     const config = minimalConfig(0.8);
     config.homeostasis.dopamine = { setPoint: 0.5, rate: 0.1 };
@@ -171,14 +148,10 @@ describe('Neuromodulatory Dial', () => {
 
     dial.tick();
 
-    // diff = 0.5 - 0.8 = -0.3, drift = -0.3 * 0.1 = -0.03
-    // new tonic = 0.8 - 0.03 = 0.77
+    // 0.8 + (0.5 - 0.8) * 0.1 = 0.77
     expect(dial.state.dopamine.tonic).toBeCloseTo(0.77, 2);
   });
 
-  // -----------------------------------------------------------------------
-  // 8. Multiple drives accumulate
-  // -----------------------------------------------------------------------
   it('multiple drives accumulate within a single tick', () => {
     const dial = createDialController(minimalConfig(0.3));
     dial.drive({
@@ -199,9 +172,6 @@ describe('Neuromodulatory Dial', () => {
     expect(dial.state.dopamine.tonic).toBeCloseTo(0.6, 1);
   });
 
-  // -----------------------------------------------------------------------
-  // 9. State clamping [0,1]
-  // -----------------------------------------------------------------------
   it('tonic state is clamped to [0, 1]', () => {
     const dial = createDialController(minimalConfig(0.9));
     dial.drive({
@@ -224,16 +194,12 @@ describe('Neuromodulatory Dial', () => {
     expect(dialLow.state.dopamine.tonic).toBe(0);
   });
 
-  // -----------------------------------------------------------------------
-  // 10-12. Cross-channel interactions
-  // -----------------------------------------------------------------------
   it('DA-NE reciprocal: high DA suppresses NE', () => {
     const config = minimalConfig(0.5);
     config.decay.norepinephrine = { rate: 1.0, threshold: 0 };
     config.interactions = [daNEReciprocal()];
     const dial = createDialController(config);
 
-    // Drive DA high
     dial.drive({
       channel: 'dopamine',
       magnitude: 0.4,
@@ -242,7 +208,6 @@ describe('Neuromodulatory Dial', () => {
     });
     dial.tick();
 
-    // High DA (0.9) should produce negative phasic drive on NE
     expect(dial.state.norepinephrine.phasic).toBeLessThan(0);
   });
 
@@ -260,7 +225,6 @@ describe('Neuromodulatory Dial', () => {
     });
     dial.tick();
 
-    // High NE (0.9) should suppress 5HT
     expect(dial.state.serotonin.phasic).toBeLessThan(0);
   });
 
@@ -343,22 +307,18 @@ describe('Neuromodulatory Dial', () => {
     ];
     const dial = createDialController(config);
 
-    // Push the targets high and leave DA at its neutral 0.5
+    // Targets high; DA stays at its 0.5 neutral point, so DA rules drive nothing.
     dial.drive({ channel: 'norepinephrine', magnitude: 0.4, mode: 'tonic', source: 'test' });
     dial.drive({ channel: 'serotonin', magnitude: 0.4, mode: 'tonic', source: 'test' });
     dial.tick();
 
     expect(dial.state.dopamine.phasic).toBe(0);
     expect(dial.state.dopamine.tonic).toBe(0.5);
-    // NE 0.9 is above the 5-HT rule's 0.4 neutral point: -(0.9 - 0.4) * 0.1 * decay 0.8
+    // -(0.9 - 0.4) * 0.1 = -0.05, then decay 0.8
     expect(dial.state.serotonin.phasic).toBeCloseTo(-0.04, 10);
-    // 5-HT does not drive NE
     expect(dial.state.norepinephrine.phasic).toBe(0);
   });
 
-  // -----------------------------------------------------------------------
-  // 13. Cascade stability
-  // -----------------------------------------------------------------------
   it('cross-channel interactions do not produce runaway cascade', () => {
     const config = minimalConfig(0.5);
     config.interactions = [
@@ -374,7 +334,6 @@ describe('Neuromodulatory Dial', () => {
     };
     const dial = createDialController(config);
 
-    // Strong perturbation
     dial.drive({
       channel: 'dopamine',
       magnitude: 0.5,
@@ -382,7 +341,6 @@ describe('Neuromodulatory Dial', () => {
       source: 'test',
     });
 
-    // Run many ticks — should remain bounded
     for (let i = 0; i < 100; i++) {
       dial.tick();
     }
@@ -393,9 +351,6 @@ describe('Neuromodulatory Dial', () => {
     }
   });
 
-  // -----------------------------------------------------------------------
-  // 14-17. Gain function factories
-  // -----------------------------------------------------------------------
   it('DA -> Pandemonium temperature gain', () => {
     let temp = 1.0;
     const config = minimalConfig(0.8);
@@ -406,7 +361,7 @@ describe('Neuromodulatory Dial', () => {
 
     dial.tick();
 
-    // DA effective = 0.8, temp = max - eff * (max - min) = 2.0 - 0.8 * 1.9 = 0.48
+    // 2.0 - 0.8 * (2.0 - 0.1) = 0.48
     expect(temp).toBeCloseTo(0.48, 1);
     expect(temp).toBeGreaterThan(0.1);
     expect(temp).toBeLessThan(2.0);
@@ -422,7 +377,7 @@ describe('Neuromodulatory Dial', () => {
 
     dial.tick();
 
-    // NE effective = 0.7, gain = 0.1 + 0.7 * 0.9 = 0.73
+    // 0.1 + 0.7 * (1.0 - 0.1) = 0.73
     expect(precision).toBeCloseTo(0.73, 1);
   });
 
@@ -436,7 +391,7 @@ describe('Neuromodulatory Dial', () => {
 
     dial.tick();
 
-    // ACh effective = 0.6, lr = 0.01 + 0.6 * 0.49 = 0.304
+    // 0.01 + 0.6 * (0.5 - 0.01) = 0.304
     expect(lr).toBeCloseTo(0.304, 2);
   });
 
@@ -450,7 +405,7 @@ describe('Neuromodulatory Dial', () => {
 
     dial.tick();
 
-    // 5HT effective = 0.8, window = 10 + 0.8 * 90 = 82
+    // 10 + 0.8 * (100 - 10) = 82
     expect(window).toBeCloseTo(82, 0);
   });
 
@@ -503,7 +458,7 @@ describe('Neuromodulatory Dial', () => {
       gain.apply(0);
       gain.apply(0.25);
       gain.apply(1);
-      // Out-of-range levels clamp to the range ends
+      // Out-of-range levels clamp to the range ends.
       gain.apply(-1);
       gain.apply(2);
 
@@ -512,9 +467,6 @@ describe('Neuromodulatory Dial', () => {
     }
   );
 
-  // -----------------------------------------------------------------------
-  // 18. Gains fire on each tick
-  // -----------------------------------------------------------------------
   it('gains fire on every tick', () => {
     let callCount = 0;
     const config = minimalConfig(0.5);
@@ -536,9 +488,6 @@ describe('Neuromodulatory Dial', () => {
     expect(callCount).toBe(3);
   });
 
-  // -----------------------------------------------------------------------
-  // 19. Runtime gain registration
-  // -----------------------------------------------------------------------
   it('registerGain adds gains that fire on subsequent ticks', () => {
     const dial = createDialController(minimalConfig(0.5));
     let fired = false;
@@ -555,15 +504,11 @@ describe('Neuromodulatory Dial', () => {
     expect(fired).toBe(true);
   });
 
-  // -----------------------------------------------------------------------
-  // 20. Observer divergence -> NE drive composition
-  // -----------------------------------------------------------------------
   it('Observer divergence signals can drive NE (composition bridge)', () => {
     const config = minimalConfig(0.4);
     config.decay.norepinephrine = { rate: 1.0, threshold: 0 };
     const dial = createDialController(config);
 
-    // Simulate Observer divergence → NE phasic drive
     const divergenceMagnitude = 0.6;
     dial.drive({
       channel: 'norepinephrine',
@@ -573,13 +518,9 @@ describe('Neuromodulatory Dial', () => {
     });
     dial.tick();
 
-    // NE should have increased
     expect(dial.state.norepinephrine.effective).toBeGreaterThan(0.4);
   });
 
-  // -----------------------------------------------------------------------
-  // 21. DA burst -> Pandemonium sharpening composition
-  // -----------------------------------------------------------------------
   it('DA burst sharpens Pandemonium temperature (composition)', () => {
     let temp = 1.0;
     const config = minimalConfig(0.5);
@@ -589,11 +530,9 @@ describe('Neuromodulatory Dial', () => {
     ];
     const dial = createDialController(config);
 
-    // Baseline tick
     dial.tick();
     const baselineTemp = temp;
 
-    // DA phasic burst
     dial.drive({
       channel: 'dopamine',
       magnitude: 0.4,
@@ -602,13 +541,9 @@ describe('Neuromodulatory Dial', () => {
     });
     dial.tick();
 
-    // Temperature should decrease (sharpen) with higher DA
     expect(temp).toBeLessThan(baselineTemp);
   });
 
-  // -----------------------------------------------------------------------
-  // 22. Full Observer -> Dial -> behavior cycle
-  // -----------------------------------------------------------------------
   it('full Observer -> Dial -> downstream modulation cycle', () => {
     let precision = 0;
     const config = minimalConfig(0.4);
@@ -618,11 +553,9 @@ describe('Neuromodulatory Dial', () => {
     ];
     const dial = createDialController(config);
 
-    // Baseline
     dial.tick();
     const baselinePrecision = precision;
 
-    // Observer detects divergence → drives NE
     dial.drive({
       channel: 'norepinephrine',
       magnitude: 0.3,
@@ -631,34 +564,27 @@ describe('Neuromodulatory Dial', () => {
     });
     dial.tick();
 
-    // NE boost → precision increase
     expect(precision).toBeGreaterThan(baselinePrecision);
 
-    // Over time, phasic decays and precision returns toward baseline
+    // Phasic decays to 0, so precision returns to baseline.
     for (let i = 0; i < 20; i++) {
       dial.tick();
     }
     expect(precision).toBeCloseTo(baselinePrecision, 1);
   });
 
-  // -----------------------------------------------------------------------
-  // 23. Default config produces stable resting state
-  // -----------------------------------------------------------------------
   it('default config produces stable resting state', () => {
     const dial = createDialController(createDefaultDialConfig());
 
-    // Run many ticks with no external drives
     for (let i = 0; i < 50; i++) {
       dial.tick();
     }
 
-    // All channels should be near their set-points
     expect(dial.state.dopamine.tonic).toBeCloseTo(0.5, 1);
     expect(dial.state.norepinephrine.tonic).toBeCloseTo(0.4, 1);
     expect(dial.state.acetylcholine.tonic).toBeCloseTo(0.5, 1);
     expect(dial.state.serotonin.tonic).toBeCloseTo(0.6, 1);
 
-    // All phasic levels should be zero
     for (const ch of CHANNELS) {
       expect(dial.state[ch].phasic).toBe(0);
     }

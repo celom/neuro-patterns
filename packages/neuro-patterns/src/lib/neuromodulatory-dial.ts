@@ -1,16 +1,6 @@
-// ---------------------------------------------------------------------------
-// Core types
-// ---------------------------------------------------------------------------
-
 /**
- * The four ascending modulatory channels.
- *
- * The channel set is closed: this union, {@link CHANNELS} and the
- * per-channel records in {@link DialConfig} all name exactly these four.
- * Multiple interacting channels are load-bearing: a single channel
- * cannot model cross-channel dynamics such as DA → NE inhibition.
- * The identities (DA/NE/ACh/5-HT) follow the well-characterized
- * ascending modulatory systems.
+ * The four modulatory channels. {@link CHANNELS} and the per-channel
+ * records of {@link DialConfig} name exactly these.
  */
 export type ModulatorChannel =
   | 'dopamine'
@@ -18,7 +8,7 @@ export type ModulatorChannel =
   | 'acetylcholine'
   | 'serotonin';
 
-/** All four channels as an array for iteration. */
+/** Every {@link ModulatorChannel}. */
 export const CHANNELS: readonly ModulatorChannel[] = [
   'dopamine',
   'norepinephrine',
@@ -27,14 +17,9 @@ export const CHANNELS: readonly ModulatorChannel[] = [
 ] as const;
 
 /**
- * Tonic/phasic duality of a single modulatory channel.
- *
- * Tonic: slow baseline level (seconds–minutes timescale).
- * Phasic: fast transient burst (milliseconds), decays toward zero.
- * Effective: clamped sum used by gain functions.
- *
- * Maps to the dual firing modes of modulatory neurons:
- * tonic background firing vs phasic burst responses.
+ * One channel's level. `tonic` in [0, 1] is the baseline; `phasic` in
+ * [-1, 1] decays each tick. `effective` is `tonic + phasic` clamped to
+ * [0, 1], the value gains and rules read.
  */
 export interface ModulatorState {
   tonic: number;
@@ -42,62 +27,49 @@ export interface ModulatorState {
   readonly effective: number;
 }
 
-/**
- * An afferent drive requesting a channel change.
- * NOT a command — drives are accumulated and mechanically resolved each tick.
- */
+/** Request to add `magnitude` to a channel's `tonic` or `phasic` level. */
 export interface ModulatorDrive {
   channel: ModulatorChannel;
   magnitude: number;
   mode: 'tonic' | 'phasic';
+  /** Sender label. The controller ignores it. */
   source: string;
 }
 
-/**
- * Maps one channel to one target parameter — the minimal composition unit.
- * Each tick the controller calls `apply` with the channel's effective level;
- * `apply` writes the parameter.
- */
+/** Each tick, `apply` receives `channel`'s effective level and writes one parameter. */
 export interface GainFunction {
-  /** Channel whose effective level is passed to `apply`. */
   channel: ModulatorChannel;
-  /** Label naming the parameter `apply` writes. The controller ignores it. */
+  /** Label of the parameter `apply` writes. The controller ignores it. */
   targetParam: string;
   apply(effectiveLevel: number): void;
 }
 
 /**
- * Cross-channel interaction rule: one direction of a projection between
- * modulatory nuclei (e.g., VTA → LC). A reciprocal connection takes two rules.
+ * One-directional coupling. Each tick, `interact` receives `source`'s
+ * effective level and returns a drive. A reciprocal coupling takes two rules.
  */
 export interface CrossChannelRule {
-  /** Channel whose effective level is passed to `interact`. */
   source: ModulatorChannel;
-  /**
-   * Label naming the channel the rule drives. The controller ignores it
-   * and applies the returned drive to that drive's `channel`.
-   */
+  /** Label. The controller applies the returned drive to the drive's `channel`. */
   target: ModulatorChannel;
   interact(sourceEffective: number): ModulatorDrive;
 }
 
-/** Phasic decay configuration per channel. */
+/** Phasic decay of one channel. */
 export interface DecayConfig {
-  /** Multiplicative decay per tick, (0,1). */
+  /** Multiplier applied to `phasic` each tick, in (0, 1). */
   rate: number;
-  /** Snap-to-zero threshold. */
+  /** `phasic` below this magnitude snaps to 0. */
   threshold: number;
 }
 
-/** Homeostatic set-point configuration per channel. */
+/** Tonic drift of one channel: each tick `tonic` moves by `rate × (setPoint − tonic)`. */
 export interface HomeostasisConfig {
-  /** Target tonic level. */
   setPoint: number;
-  /** Drift rate toward set-point per tick. */
   rate: number;
 }
 
-/** Full configuration for the Dial controller. */
+/** {@link createDialController} configuration. */
 export interface DialConfig {
   initialState: Record<ModulatorChannel, { tonic: number }>;
   gains: GainFunction[];
@@ -106,26 +78,21 @@ export interface DialConfig {
   homeostasis: Record<ModulatorChannel, HomeostasisConfig>;
 }
 
-/**
- * The controller — a mechanical gain loop, NOT a homunculus.
- *
- * Each tick resolves: drives → cross-channel interactions →
- * homeostatic drift → phasic decay → apply gain functions.
- *
- * The controller has no interpretive power. It adjusts numbers
- * based on other numbers. The meaning of those numbers is determined
- * by the gain functions, which are injected from outside.
- */
+/** Gain loop over the four channels. Meaning comes only from the injected gain functions. */
 export interface DialController {
+  /** Live levels, mutated in place by `tick`. */
   readonly state: Readonly<Record<ModulatorChannel, ModulatorState>>;
+  /** Queue a drive for the next `tick`. */
   drive(signal: ModulatorDrive): void;
+  /**
+   * Advance one step, in order: apply queued drives; apply every rule's
+   * drive, all rules reading levels before any applies; drift tonic toward
+   * set-points; decay phasic; call every gain.
+   */
   tick(): void;
+  /** Add a gain, called from the next `tick` after the existing ones. */
   registerGain(gain: GainFunction): void;
 }
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -141,20 +108,7 @@ function createModulatorState(tonic: number): ModulatorState {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Factory: DialController
-// ---------------------------------------------------------------------------
-
-/**
- * Create a {@link DialController} from configuration.
- *
- * The tick() cycle:
- * 1. Apply pending drives to tonic/phasic levels
- * 2. Resolve cross-channel interactions (one pass, no iteration)
- * 3. Homeostatic drift toward set-points
- * 4. Phasic decay
- * 5. Apply all registered gain functions
- */
+/** Create a {@link DialController}. Phasic levels start at 0. */
 export function createDialController(config: DialConfig): DialController {
   const state: Record<ModulatorChannel, ModulatorState> = {} as Record<
     ModulatorChannel,
@@ -186,14 +140,12 @@ export function createDialController(config: DialConfig): DialController {
     },
 
     tick(): void {
-      // 1. Apply pending drives
       for (const d of pendingDrives) {
         applyDrive(d);
       }
       pendingDrives.length = 0;
 
-      // 2. Cross-channel interactions (single pass — no cascade):
-      // every rule reads its source before any interaction drive is applied
+      // Read every source before applying any drive: no cascade within a tick.
       const interactionDrives = config.interactions.map((rule) =>
         rule.interact(state[rule.source].effective)
       );
@@ -201,14 +153,12 @@ export function createDialController(config: DialConfig): DialController {
         applyDrive(d);
       }
 
-      // 3. Homeostatic drift toward set-points
       for (const ch of CHANNELS) {
         const h = config.homeostasis[ch];
         const diff = h.setPoint - state[ch].tonic;
         state[ch].tonic = clamp(state[ch].tonic + diff * h.rate, 0, 1);
       }
 
-      // 4. Phasic decay
       for (const ch of CHANNELS) {
         const d = config.decay[ch];
         state[ch].phasic *= d.rate;
@@ -217,7 +167,6 @@ export function createDialController(config: DialConfig): DialController {
         }
       }
 
-      // 5. Apply gain functions
       for (const g of gains) {
         g.apply(state[g.channel].effective);
       }
@@ -229,15 +178,9 @@ export function createDialController(config: DialConfig): DialController {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Default configuration
-// ---------------------------------------------------------------------------
-
 /**
- * Illustrative defaults for the four channels.
- *
- * Each channel starts at its homeostatic set-point.
- * The values are unsourced.
+ * Illustrative, unsourced defaults: each channel starts at its set-point;
+ * no gains or rules. Returns a new config per call.
  */
 export function createDefaultDialConfig(): DialConfig {
   return {
@@ -264,25 +207,15 @@ export function createDefaultDialConfig(): DialConfig {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Cross-channel interaction rules
-// ---------------------------------------------------------------------------
-
 /**
- * DA → NE inhibition. One direction: NE does not drive DA.
- *
- * DA above 0.5 drives NE phasic down, DA below 0.5 drives it up,
- * implementing the exploitation/exploration trade-off at the
- * modulatory level.
- *
- * Brain mapping: VTA → LC projections (Sara 2009).
+ * DA → NE rule: phasic NE drive of `-(DA − 0.5) × 0.1`. DA above 0.5
+ * suppresses NE; below, raises it. Despite the name, NE does not drive DA.
  */
 export function daNEReciprocal(): CrossChannelRule {
   return {
     source: 'dopamine',
     target: 'norepinephrine',
     interact(sourceEffective: number): ModulatorDrive {
-      // High DA → suppress NE (negative phasic drive)
       const suppression = -(sourceEffective - 0.5) * 0.1;
       return {
         channel: 'norepinephrine',
@@ -295,11 +228,8 @@ export function daNEReciprocal(): CrossChannelRule {
 }
 
 /**
- * NE → 5-HT inhibition. One direction: 5-HT does not drive NE.
- *
- * NE above 0.4 drives 5-HT phasic down (urgency overrides patience).
- *
- * Brain mapping: LC → DRN inhibitory projections (Haddjeri et al. 1997).
+ * NE → 5-HT rule: phasic 5-HT drive of `-(NE − 0.4) × 0.1`, neutral at
+ * NE's default set-point. 5-HT does not drive NE.
  */
 export function ne5HTAntagonism(): CrossChannelRule {
   return {
@@ -317,14 +247,7 @@ export function ne5HTAntagonism(): CrossChannelRule {
   };
 }
 
-/**
- * DA → 5-HT inhibition. One direction: 5-HT does not drive DA.
- *
- * DA promotes impulsive reward-seeking, 5-HT promotes patient waiting.
- * DA above 0.5 drives 5-HT phasic down.
- *
- * Brain mapping: DA/5-HT opponency (Daw et al. 2002).
- */
+/** DA → 5-HT rule: phasic 5-HT drive of `-(DA − 0.5) × 0.08`. 5-HT does not drive DA. */
 export function da5HTOpponency(): CrossChannelRule {
   return {
     source: 'dopamine',
@@ -341,14 +264,7 @@ export function da5HTOpponency(): CrossChannelRule {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Gain function factories (composition bridges)
-// ---------------------------------------------------------------------------
-
-/**
- * Gain function mapping effective level 0 → `atZero` and 1 → `atOne`,
- * linearly, clamped to the range between them.
- */
+/** Gain writing `atZero` at level 0 and `atOne` at 1, linear and clamped between them. */
 function linearGain(
   channel: ModulatorChannel,
   targetParam: string,
@@ -368,13 +284,8 @@ function linearGain(
 }
 
 /**
- * DA → Pandemonium softmax temperature.
- *
- * Effective DA 0 sets `max`, 1 sets `min`: high DA sharpens competition
- * (exploitation); low DA broadens it (exploration).
- *
- * Brain mapping: DA reward prediction error modulates corticostriatal
- * competition (Schultz, Dayan & Montague 1997).
+ * DA gain for the Pandemonium softmax temperature, inverted: level 0 writes
+ * `max`, 1 writes `min`, linear and clamped. High DA sharpens competition.
  */
 export function dopamineToPandemoniumTemperature(
   setTemp: (t: number) => void,
@@ -384,15 +295,7 @@ export function dopamineToPandemoniumTemperature(
   return linearGain('dopamine', 'pandemonium.temperature', setTemp, max, min);
 }
 
-/**
- * NE → Predictive Loop precision weighting.
- *
- * Effective NE 0 sets `min`, 1 sets `max`: high NE increases precision
- * (tighter error-based updating); low NE loosens it.
- *
- * Brain mapping: LC-NE modulates sensory gain and precision
- * (Aston-Jones & Cohen 2005).
- */
+/** NE gain for predictive-loop precision: level 0 writes `min`, 1 writes `max`, linear and clamped. */
 export function norepinephrineToPrecisionGain(
   setGain: (g: number) => void,
   min: number,
@@ -407,16 +310,7 @@ export function norepinephrineToPrecisionGain(
   );
 }
 
-/**
- * ACh → Adaptive Repertoire Hebbian learning rate.
- *
- * Effective ACh 0 sets `min`, 1 sets `max`: high ACh increases plasticity
- * (faster weight changes); low ACh reduces it (stable weights,
- * retrieval-dominant).
- *
- * Brain mapping: Basal forebrain cholinergic modulation of
- * cortical plasticity (Hasselmo 2006; Yu & Dayan 2005).
- */
+/** ACh gain for the repertoire learning rate: level 0 writes `min`, 1 writes `max`, linear and clamped. */
 export function acetylcholineToLearningRate(
   setLR: (lr: number) => void,
   min: number,
@@ -432,14 +326,8 @@ export function acetylcholineToLearningRate(
 }
 
 /**
- * 5-HT → Memory Consolidation temporal window.
- *
- * Effective 5-HT 0 sets `min`, 1 sets `max`: high 5-HT broadens the
- * temporal window (patient, long-horizon consolidation); low 5-HT narrows
- * it (impulsive, recent-only consolidation).
- *
- * Brain mapping: Dorsal raphe 5-HT modulates temporal discounting
- * (Miyazaki et al. 2014; Daw et al. 2002).
+ * 5-HT gain for the memory-consolidation temporal window: level 0 writes
+ * `min`, 1 writes `max`, linear and clamped.
  */
 export function serotoninToTemporalWindow(
   setWindow: (w: number) => void,

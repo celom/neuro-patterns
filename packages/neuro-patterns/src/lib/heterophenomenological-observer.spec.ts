@@ -91,7 +91,7 @@ describe('Heterophenomenological Observer', () => {
       observer.collectObservation({
         content: 50,
         probe: 'quality-evaluator',
-        timestamp: 100, // far outside window of 10
+        timestamp: 100, // outside the window of 10
       });
 
       expect(observer.detectDivergences()).toHaveLength(0);
@@ -104,7 +104,6 @@ describe('Heterophenomenological Observer', () => {
         strategy: confidenceWeightedDivergence(10),
       });
 
-      // High confidence, large divergence -> amplified
       observer.collectReport({
         content: 100,
         source: 'pandemonium',
@@ -119,7 +118,7 @@ describe('Heterophenomenological Observer', () => {
 
       const divergences = observer.detectDivergences();
       expect(divergences).toHaveLength(1);
-      // |100 - 50| * 0.95 = 47.5
+      // |100 - 50| * 0.95
       expect(divergences[0].magnitude).toBeCloseTo(47.5);
     });
 
@@ -142,7 +141,7 @@ describe('Heterophenomenological Observer', () => {
 
       const divergences = observer.detectDivergences();
       expect(divergences).toHaveLength(1);
-      // |100 - 50| * 0.1 = 5.0
+      // |100 - 50| * 0.1
       expect(divergences[0].magnitude).toBeCloseTo(5.0);
     });
 
@@ -163,7 +162,7 @@ describe('Heterophenomenological Observer', () => {
         timestamp: 0,
       });
 
-      // |100 - 98| = 2, below threshold of 5 -> magnitude 0
+      // |100 - 98| = 2 < 5 → magnitude 0, dropped
       const divergences = observer.detectDivergences();
       expect(divergences).toHaveLength(0);
     });
@@ -185,7 +184,7 @@ describe('Heterophenomenological Observer', () => {
         timestamp: 0,
       });
 
-      // |100 - 90| = 10, above threshold of 5
+      // |100 - 90| = 10 ≥ 5
       const divergences = observer.detectDivergences();
       expect(divergences).toHaveLength(1);
       expect(divergences[0].magnitude).toBe(10);
@@ -194,14 +193,10 @@ describe('Heterophenomenological Observer', () => {
 
   describe('counterfactual probe', () => {
     it('detects divergences invisible to direct comparison', () => {
-      // Self-report and observation have the same value (no direct divergence),
-      // but the counterfactual probe reveals an inconsistency:
-      // "IF the self-report is accurate, THEN we'd expect double the value"
       const observer = createObserver<number>({
         strategy: absoluteDivergence(10),
         counterfactualProbe: {
           expectedObservation(report) {
-            // If this report is true, we'd expect to observe double the value
             return { content: report.content * 2, probe: 'counterfactual', timestamp: report.timestamp };
           },
         },
@@ -220,8 +215,7 @@ describe('Heterophenomenological Observer', () => {
       });
 
       const divergences = observer.detectDivergences();
-      // Direct comparison: |50 - 50| = 0 -> no divergence
-      // Counterfactual: expected observation is 100, actual is 50 -> |100 - 50| = 50
+      // Direct: |50 - 50| = 0; counterfactual: |50 * 2 - 50| = 50
       const counterfactualDivergences = divergences.filter(
         (d) => d.report.source.startsWith('counterfactual:')
       );
@@ -284,7 +278,6 @@ describe('Heterophenomenological Observer', () => {
         timestamp: 0,
       });
 
-      // observe() detects divergences AND emits modulation signals
       const divergences = observer.observe();
       expect(divergences).toHaveLength(1);
       expect(received).toHaveLength(1);
@@ -380,8 +373,6 @@ describe('Heterophenomenological Observer', () => {
     });
 
     it('adjusts an external parameter in response to divergence', () => {
-      // Proves the feedback loop is load-bearing: remove it and the
-      // parameter stays at its initial value.
       let temperature = 0.1;
 
       const observer = createObserver<number>({
@@ -415,9 +406,6 @@ describe('Heterophenomenological Observer', () => {
 
   describe('anti-Cartesian safeguards', () => {
     it('Observer with null-returning strategy produces no divergences', () => {
-      // A strategy that always returns null means nothing is comparable.
-      // The Observer should produce zero divergences — it has no
-      // intrinsic intelligence, only what the strategy provides.
       const observer = createObserver<number>({
         strategy: {
           compare() {
@@ -447,7 +435,6 @@ describe('Heterophenomenological Observer', () => {
         modulationThreshold: 0,
       });
 
-      // Register a target so modulation actually fires
       const signals: number[] = [];
       observer.registerModulationTarget('target', {
         onModulation(signal) {
@@ -467,16 +454,14 @@ describe('Heterophenomenological Observer', () => {
         timestamp: 0,
       });
 
-      // Run multiple observe cycles that detect divergences and emit signals
       observer.observe();
       observer.observe();
 
-      // Collections unchanged despite active observe cycles
       expect(observer.reports()).toHaveLength(1);
       expect(observer.reports()[0].content).toBe(42);
       expect(observer.observations()).toHaveLength(1);
       expect(observer.observations()[0].content).toBe(100);
-      // The one pair signalled once: |42 - 100| clamped to 1
+      // One signal: |42 - 100| clamped to 1
       expect(signals).toEqual([1]);
     });
   });
@@ -569,7 +554,7 @@ describe('Heterophenomenological Observer', () => {
       observer.collectObservation({ content: 70, probe: 'probe', timestamp: 1 });
 
       expect(observer.detectDivergences().map((d) => d.magnitude)).toEqual([50, 30]);
-      // detectDivergences() left the new pair for observe()
+      // detectDivergences() left the new pair pending
       expect(observer.observe().map((d) => d.magnitude)).toEqual([30]);
       expect(signalled).toEqual([50, 30]);
     });

@@ -15,7 +15,6 @@ import {
 import { acetylcholineToLearningRate } from './neuromodulatory-dial.js';
 import { createPandemonium, winnerTakeAll } from './pandemonium.js';
 
-/** Helper: create a simple numeric member with fixed output and weight. */
 function fixedMember(
   id: string,
   output: number,
@@ -43,7 +42,7 @@ describe('Adaptive Repertoire', () => {
 
       const result: CrossCheckResult<number> = repertoire.crossCheck(0);
 
-      // Equal weights → simple average: (10+20+30)/3 = 20
+      // (10 + 20 + 30) / 3
       expect(result.output).toBeCloseTo(20);
       expect(result.contributors).toBe(3);
       expect(result.disagreement).toBeGreaterThan(0);
@@ -57,7 +56,7 @@ describe('Adaptive Repertoire', () => {
 
       const result = repertoire.crossCheck(0);
 
-      // (100*9 + 0*1) / (9+1) = 90
+      // (100 * 9 + 0 * 1) / (9 + 1)
       expect(result.output).toBeCloseTo(90);
       expect(result.contributors).toBe(2);
     });
@@ -87,7 +86,6 @@ describe('Adaptive Repertoire', () => {
   });
 
   describe('majority vote aggregation', () => {
-    /** Helper: create a categorical member. */
     function categoricalMember(
       id: string,
       output: string,
@@ -114,7 +112,7 @@ describe('Adaptive Repertoire', () => {
       const result = repertoire.crossCheck('input');
       expect(result.output).toBe('cat');
       expect(result.contributors).toBe(3);
-      // disagreement: 1 - 2/3 = 0.333...
+      // 1 - 2/3
       expect(result.disagreement).toBeCloseTo(1 / 3);
     });
 
@@ -128,7 +126,6 @@ describe('Adaptive Repertoire', () => {
       });
 
       const result = repertoire.crossCheck('input');
-      // dog has weight 5 vs cat's weight 1
       expect(result.output).toBe('dog');
     });
 
@@ -147,7 +144,7 @@ describe('Adaptive Repertoire', () => {
   });
 
   describe('Hebbian diversity strategy', () => {
-    /** Numeric coactivation: 1 when identical, -1 when maximally different. */
+    /** 1 when equal, 0 at 50 apart, negative beyond. */
     const numericCoactivation = (output: number, input: number): number =>
       1 - Math.abs(output - input) / 50;
 
@@ -163,7 +160,7 @@ describe('Adaptive Repertoire', () => {
         { output: 50, weight: 0.5, memberId: 'far' },
       ];
 
-      // Input is 10: 'close' co-activates at 1, 'far' at 0.2
+      // Co-activation with 10: 1 for 'close', 1 - 40/50 = 0.2 for 'far'
       const updated = diversity.update(10, contributions);
       const closeWeight = updated.find((c) => c.memberId === 'close')!.weight;
       const farWeight = updated.find((c) => c.memberId === 'far')!.weight;
@@ -183,7 +180,7 @@ describe('Adaptive Repertoire', () => {
         { output: 80, weight: 1, memberId: 'anticorrelated' },
       ];
 
-      // Input is 10, output is 80 → coactivation = 1 - 70/50 = -0.4
+      // Co-activation 1 - 70/50 = -0.4
       const updated = diversity.update(10, contributions);
       expect(updated[0].weight).toBeLessThan(1);
     });
@@ -200,7 +197,6 @@ describe('Adaptive Repertoire', () => {
         { output: 40, weight: 1, memberId: 'mismatched' },
       ];
 
-      // Repeated exposure to input=10
       for (let i = 0; i < 20; i++) {
         contributions = diversity.update(10, contributions);
       }
@@ -210,7 +206,6 @@ describe('Adaptive Repertoire', () => {
         (c) => c.memberId === 'mismatched',
       )!;
 
-      // Matched member should have significantly higher weight
       expect(matched.weight).toBeGreaterThan(mismatched.weight * 2);
     });
 
@@ -221,7 +216,7 @@ describe('Adaptive Repertoire', () => {
         coactivation: numericCoactivation,
       });
 
-      // Same co-activation (output 20, input 10 → 0.8) on both sides of it
+      // Co-activation 1 - 10/50 = 0.8; weights below, above, and at it
       const updated = diversity.update(10, [
         { output: 20, weight: 0.5, memberId: 'below' },
         { output: 20, weight: 1.2, memberId: 'above' },
@@ -251,7 +246,7 @@ describe('Adaptive Repertoire', () => {
         return contributions.map((c) => c.weight);
       };
 
-      // Each weight settles at the member's co-activation: 1 and 0.5
+      // Weights settle at co-activation: 1 and 1 - 25/50 = 0.5
       const settled = expose(500);
       expect(settled[0]).toBeCloseTo(1);
       expect(settled[1]).toBeCloseTo(0.5);
@@ -330,7 +325,7 @@ describe('Adaptive Repertoire', () => {
           (id) => (repertoire.weights.get(id) ?? 0) > 0.1,
         );
 
-      // Inputs alternate in blocks of 5 between +1 and -1
+      // Blocks of 5 alternating +1, -1; the last block is -1
       for (let cycle = 0; cycle < 100; cycle++) {
         repertoire.crossCheck(cycle % 10 < 5 ? 1 : -1);
       }
@@ -346,7 +341,7 @@ describe('Adaptive Repertoire', () => {
       const regulator = createHomeostaticRegulator<number>({
         totalWeightBudget: 10,
         minimumWeight: 0,
-        decayRate: 1, // no decay for this test
+        decayRate: 1,
       });
 
       const contributions = [
@@ -358,7 +353,6 @@ describe('Adaptive Repertoire', () => {
       const totalWeight = regulated.reduce((sum, c) => sum + c.weight, 0);
 
       expect(totalWeight).toBeCloseTo(10);
-      // Proportions preserved: each should be 5
       expect(regulated[0].weight).toBeCloseTo(5);
       expect(regulated[1].weight).toBeCloseTo(5);
     });
@@ -388,13 +382,13 @@ describe('Adaptive Repertoire', () => {
         decayRate: 0.9,
       });
 
-      // Cycle 1: establish baseline with equal weights
+      // Cycle 1 sets the baseline
       const baseline = regulator.regulate([
         { output: 1, weight: 50, memberId: 'growing' },
         { output: 2, weight: 50, memberId: 'stagnant' },
       ]);
 
-      // Cycle 2: 'growing' increased its weight; 'stagnant' did not
+      // Cycle 2: only 'growing' rises
       const afterGrowth = regulator.regulate([
         { output: 1, weight: baseline[0].weight * 1.5, memberId: 'growing' },
         { output: 2, weight: baseline[1].weight, memberId: 'stagnant' },
@@ -412,11 +406,10 @@ describe('Adaptive Repertoire', () => {
         decayRate: 0.5,
       });
 
-      // Cycle 1: 'established' alone → normalized to the budget (10)
+      // Cycle 1: 'established' alone → rescaled to 10
       regulator.regulate([{ output: 1, weight: 5, memberId: 'established' }]);
 
-      // Cycle 2: 'established' rose above 10; 'newcomer' is seen for the
-      // first time. Neither decays, so equal inputs stay equal.
+      // Cycle 2: 'established' rose above 10, 'newcomer' is new: neither decays
       const regulated = regulator.regulate([
         { output: 1, weight: 20, memberId: 'established' },
         { output: 2, weight: 20, memberId: 'newcomer' },
@@ -433,7 +426,6 @@ describe('Adaptive Repertoire', () => {
         decayRate: 1,
       });
 
-      // Weights far exceed budget
       const contributions = [
         { output: 1, weight: 1000, memberId: 'a' },
         { output: 2, weight: 2000, memberId: 'b' },
@@ -449,13 +441,12 @@ describe('Adaptive Repertoire', () => {
   describe('error cancellation property', () => {
     it('aggregate error is lower than any individual member error', () => {
       const trueValue = 50;
-      // Members are "differently wrong" — errors in different directions
       const members: RepertoireMember<number, number>[] = [
-        fixedMember('over1', trueValue + 12, 1), // overestimates
-        fixedMember('under1', trueValue - 8, 1), // underestimates
-        fixedMember('over2', trueValue + 5, 1), // slight over
-        fixedMember('under2', trueValue - 3, 1), // slight under
-        fixedMember('over3', trueValue + 7, 1), // moderate over
+        fixedMember('over1', trueValue + 12, 1),
+        fixedMember('under1', trueValue - 8, 1),
+        fixedMember('over2', trueValue + 5, 1),
+        fixedMember('under2', trueValue - 3, 1),
+        fixedMember('over3', trueValue + 7, 1),
       ];
 
       const repertoire = createRepertoire({
@@ -466,12 +457,10 @@ describe('Adaptive Repertoire', () => {
       const result = repertoire.crossCheck(0);
       const aggregateError = Math.abs(result.output - trueValue);
 
-      // Each member's individual error
       const individualErrors = members.map((m) =>
         Math.abs(m.contribute(0).output - trueValue),
       );
 
-      // Aggregate error should be less than the average individual error
       const avgIndividualError =
         individualErrors.reduce((a, b) => a + b, 0) / individualErrors.length;
       expect(aggregateError).toBeLessThan(avgIndividualError);
@@ -480,7 +469,6 @@ describe('Adaptive Repertoire', () => {
     it('more diverse members produce better cancellation', () => {
       const trueValue = 50;
 
-      // Correlated members (all overestimate)
       const correlated = createRepertoire({
         members: [
           fixedMember('a', trueValue + 10, 1),
@@ -490,7 +478,6 @@ describe('Adaptive Repertoire', () => {
         aggregator: weightedAverageCrossCheck(),
       });
 
-      // Diverse members (errors in different directions)
       const diverse = createRepertoire({
         members: [
           fixedMember('a', trueValue + 10, 1),
@@ -513,8 +500,8 @@ describe('Adaptive Repertoire', () => {
     it('Hebbian + homeostasis biases output toward input-aligned members', () => {
       const repertoire = createRepertoire({
         members: [
-          fixedMember('close', 12, 1), // close to input=10
-          fixedMember('far', 45, 1), // far from input=10
+          fixedMember('close', 12, 1),
+          fixedMember('far', 45, 1),
         ],
         diversity: hebbianDiversity<number>({
           potentiationRate: 0.1,
@@ -531,10 +518,7 @@ describe('Adaptive Repertoire', () => {
 
       const result = repertoire.crossCheck(10);
 
-      // Without Hebbian/homeostasis, equal weights would give naive midpoint:
-      // (12 + 45) / 2 = 28.5
-      // With the full pipeline, 'close' gets potentiated more, pulling
-      // the output below the naive midpoint toward the close member
+      // Equal weights would give (12 + 45) / 2 = 28.5
       expect(result.output).toBeLessThan(28.5);
       expect(result.contributors).toBe(2);
     });
@@ -546,7 +530,7 @@ describe('Adaptive Repertoire', () => {
       });
 
       const result = repertoire.crossCheck(10);
-      // No diversity strategy → weights unchanged → simple average
+      // (12 + 45) / 2
       expect(result.output).toBeCloseTo(28.5);
     });
   });
@@ -597,8 +581,7 @@ describe('Adaptive Repertoire', () => {
         ]);
       }
 
-      // Each cycle starts from the previous cycle's weights: the result
-      // equals the Hebbian update applied three times in a row.
+      // Three cycles equal three successive Hebbian updates
       const diversity = hebbian();
       let expected: Contribution<number>[] = [
         { output: 10, weight: 0.5, memberId: 'matched' },
@@ -610,8 +593,6 @@ describe('Adaptive Repertoire', () => {
         expect(mismatched).toBeCloseTo(expected[1].weight, 10);
       }
 
-      // 'matched' keeps strengthening, 'mismatched' keeps weakening, and
-      // the aggregate moves toward the matched member's output (10).
       expect(history[1][0]).toBeGreaterThan(history[0][0]);
       expect(history[2][0]).toBeGreaterThan(history[1][0]);
       expect(history[1][1]).toBeLessThan(history[0][1]);
@@ -621,7 +602,6 @@ describe('Adaptive Repertoire', () => {
     });
 
     it('regulator decays only members the diversity strategy did not strengthen', () => {
-      // Strengthens 'strengthened' by 20% each cycle, leaves 'idle' as is.
       const repertoire = createRepertoire<number, number>({
         members: [fixedMember('strengthened', 1, 1), fixedMember('idle', 2, 1)],
         diversity: {
@@ -642,12 +622,11 @@ describe('Adaptive Repertoire', () => {
         repertoire.weights.get('strengthened')! /
         repertoire.weights.get('idle')!;
 
-      // Cycle 1 is the baseline: no decay, only the 20% gain.
+      // Cycle 1 is the baseline: no decay
       repertoire.crossCheck(0);
       expect(ratio()).toBeCloseTo(1.2);
 
-      // Cycle 2: 'strengthened' rose above its stored weight and keeps its
-      // gain; 'idle' equals its stored weight and halves.
+      // Cycle 2: 'strengthened' rose and keeps its gain; 'idle' did not and halves
       repertoire.crossCheck(0);
       expect(ratio()).toBeCloseTo((1.2 * 1.2) / 0.5);
 
@@ -668,7 +647,7 @@ describe('Adaptive Repertoire', () => {
       };
 
       const full = changeAt(1);
-      // Δ = potentiationRate * (coactivation - weight) = 0.1 * (1 - 0.5)
+      // potentiationRate * (coactivation - weight) = 0.1 * (1 - 0.5)
       expect(full).toBeCloseTo(0.05);
       expect(changeAt(0.25)).toBeCloseTo(full * 0.25);
       expect(changeAt(0)).toBe(0);
@@ -707,7 +686,7 @@ describe('Adaptive Repertoire', () => {
   describe('nursery composition: repertoireAsDemons bridge', () => {
     const trainedRepertoire = () => {
       const repertoire = createRepertoire({
-        // 'loud' starts with the higher weight but mismatches the input
+        // 'loud' starts heavier but mismatches the input
         members: [
           fixedMember('loud', 40, 1.2),
           fixedMember('matched', 10, 0.6),
@@ -729,7 +708,7 @@ describe('Adaptive Repertoire', () => {
 
       const trainedLoud = repertoire.weights.get('loud')!;
       const trainedMatched = repertoire.weights.get('matched')!;
-      // Weights approach the co-activations: 0.4 for 'loud', 1 for 'matched'
+      // Weights approach co-activation: 1 - 30/50 = 0.4 for 'loud', 1 for 'matched'
       expect(trainedLoud).toBeCloseTo(0.4, 1);
       expect(trainedMatched).toBeCloseTo(1, 1);
 

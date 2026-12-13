@@ -1,105 +1,64 @@
 import type { ConsolidationTarget, Trace } from './memory-consolidation.js';
 import type { SelfReport } from './heterophenomenological-observer.js';
 
-// ---------------------------------------------------------------------------
-// Core types
-// ---------------------------------------------------------------------------
-
-/**
- * An editorially constructed chunk from raw traces.
- *
- * Episodes are the unit of narrative — they are NOT raw data but
- * reconstructed segments shaped by the segmentation strategy.
- * Salience is mutable: editorial strategies revise it each cycle.
- *
- * Maps to hippocampal event representations segmented at
- * event boundaries (Baldassano et al. 2017; Zacks et al. 2007).
- */
+/** A segment of traces. Editorial strategies revise its `salience`. */
 export interface Episode<T> {
   /**
-   * The built-in segmenters derive it from the time span,
-   * `ep-<startTime>-<endTime>`: the same traces yield the same id on
-   * every reconstruction.
+   * `ep-<startTime>-<endTime>` from the built-in segmenters, so the same
+   * traces yield the same id on every reconstruction.
    */
   readonly id: string;
   content: T;
   startTime: number;
   endTime: number;
   salience: number;
-  /** Timestamps of the traces the episode was built from. */
+  /** Timestamps of the source traces. */
   sources: readonly number[];
   /** Labels compared by {@link tagCoherence}. */
   tags: readonly string[];
 }
 
-/**
- * Derives an episode's tags from the traces grouped into it.
- * Injected into the built-in segmenters.
- */
+/** Derive an episode's tags from its traces. Injected into the built-in segmenters. */
 export type Tagger<T> = (traces: readonly Trace<T>[]) => readonly string[];
 
-/**
- * The first editorial act — where to draw episode boundaries.
- *
- * Segmentation is the only place where raw traces are consumed.
- * After segmentation, all downstream processing operates on Episodes.
- *
- * Maps to hippocampal event segmentation (Zacks et al. 2007).
- */
+/** Group traces into episodes. The only stage that reads raw traces. */
 export interface SegmentationStrategy<T> {
   segment(traces: readonly Trace<T>[]): Episode<T>[];
 }
 
 /**
- * Core editorial process — maps segmented episodes to the trajectory.
- *
- * The built-in strategies, {@link recencyEditorial} and
- * {@link coherenceEditorial}, rescale each episode's salience and keep
- * the episodes' count and order.
- *
- * ANTI-CARTESIAN: must be a pure function of episodes + config.
- * The editorial strategy has no "understanding" of content —
- * it operates on structural properties (salience, timing, tags)
- * not semantic properties of T.
+ * Turn segmented episodes into the trajectory. Must be a pure function of
+ * the episodes. The built-ins, {@link recencyEditorial} and
+ * {@link coherenceEditorial}, rescale salience and keep count and order.
  */
 export interface EditorialStrategy<T> {
   compose(episodes: Episode<T>[]): Episode<T>[];
 }
 
-/**
- * Snapshot of the narrative — the "center of narrative gravity"
- * (Dennett 1991).
- *
- * Reconstructed each cycle, NOT a stored entity. The narrative self
- * is not something that persists between reconstructions — it is
- * the pattern that emerges from each reconstruction.
- */
+/** Result of one {@link NarrativeSelf.reconstruct}. */
 export interface NarrativeState<T> {
   readonly trajectory: readonly Episode<T>[];
+  /** Sum of the trajectory's saliences. */
   readonly totalSalience: number;
+  /** Mean {@link CoherenceMetric} score over adjacent episodes; 1 for fewer than two. */
   readonly coherence: number;
   readonly reconstructedAt: number;
 }
 
-/**
- * Mechanical coherence measure between adjacent episodes.
- * Returns a score in [0, 1] where 1 is maximally coherent.
- */
+/** Score two adjacent episodes in [0, 1]; 1 is fully coherent. */
 export interface CoherenceMetric<T> {
   score(a: Episode<T>, b: Episode<T>): number;
 }
 
 /**
- * The aggregator — orchestrates segment → compose → project.
- *
- * Implements the Multiple Drafts model: multiple NarrativeSelf
- * instances can operate on the same trace stream with different
- * editorial strategies, producing different narratives from
- * identical evidence.
+ * Rebuilds a narrative from traces on demand. Instances with different
+ * editorial strategies over one trace source yield different narratives.
  */
 export interface NarrativeSelf<T> {
   reconstruct(): NarrativeState<T>;
+  /** Latest reconstruction; `null` before the first. */
   readonly currentState: NarrativeState<T> | null;
+  /** The configured editorial strategy. */
   readonly strategy: EditorialStrategy<T>;
 }
 
@@ -116,10 +75,6 @@ export interface NarrativeSelfConfig<T> {
   clock?: () => number;
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 function computeCoherence<T>(
   trajectory: readonly Episode<T>[],
   metric: CoherenceMetric<T>
@@ -132,24 +87,10 @@ function computeCoherence<T>(
   return total / (trajectory.length - 1);
 }
 
-// ---------------------------------------------------------------------------
-// Factory: NarrativeSelf
-// ---------------------------------------------------------------------------
-
 /**
- * Create a {@link NarrativeSelf} that wires together a trace source,
- * segmentation strategy, editorial strategy, and coherence metric.
- *
- * Each call to {@link NarrativeSelf.reconstruct} runs the full pipeline:
- * 1. Read traces from the source
- * 2. Segment into episodes
- * 3. Apply editorial strategy
- * 4. Compute coherence
- * 5. Return a new NarrativeState
- *
- * The NarrativeSelf retains NO state between reconstructions beyond
- * the most recent NarrativeState snapshot. It is a reconstruction
- * mechanism, not a persistent entity.
+ * Create a {@link NarrativeSelf}. Each `reconstruct` reads the trace
+ * source, segments, composes, scores coherence, and replaces
+ * `currentState`. Keeps no other state.
  */
 export function createNarrativeSelf<T>(
   config: NarrativeSelfConfig<T>
@@ -187,21 +128,10 @@ export function createNarrativeSelf<T>(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Segmentation strategies
-// ---------------------------------------------------------------------------
-
 /**
- * Segment traces into episodes based on temporal gaps.
- * A new episode begins whenever the gap between consecutive
- * trace timestamps exceeds maxGap.
- *
- * @param maxGap - Maximum allowed gap between consecutive traces.
- * @param aggregate - Combine trace contents within an episode into one value.
- * @param tagger - Derives each episode's tags from its traces. Default: no tags.
- *
- * Brain mapping: Hippocampal event boundaries detected by temporal
- * discontinuity (Baldassano et al. 2017).
+ * Split time-ordered traces where consecutive timestamps differ by more
+ * than `maxGap`. Episode content is `aggregate` of the trace contents;
+ * salience is the mean arousal. Default `tagger`: no tags.
  */
 export function temporalSegmentation<T>(
   maxGap: number,
@@ -232,15 +162,9 @@ export function temporalSegmentation<T>(
 }
 
 /**
- * Segment traces based on salience spikes. A new episode begins at
- * each trace whose `marker.arousal` is at or above the threshold.
- *
- * @param threshold - Arousal level that triggers a new episode boundary.
- * @param aggregate - Combine trace contents within an episode into one value.
- * @param tagger - Derives each episode's tags from its traces. Default: no tags.
- *
- * Brain mapping: Amygdala-hippocampal tagging of salient events
- * (LaBar & Cabeza 2006).
+ * Split time-ordered traces before each trace whose `marker.arousal` is at
+ * least `threshold`. Episode content is `aggregate` of the trace contents;
+ * salience is the mean arousal. Default `tagger`: no tags.
  */
 export function salienceSegmentation<T>(
   threshold: number,
@@ -270,7 +194,6 @@ export function salienceSegmentation<T>(
   };
 }
 
-/** Build an episode from a time-ordered group; salience is the mean arousal. */
 function groupToEpisode<T>(
   group: Trace<T>[],
   aggregate: (contents: T[]) => T,
@@ -291,20 +214,9 @@ function groupToEpisode<T>(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Editorial strategies
-// ---------------------------------------------------------------------------
-
 /**
- * Recency editorial: recent episodes weighted higher.
- *
- * Each episode's salience is scaled by an exponential decay factor
- * based on its distance from the most recent episode.
- *
- * @param decayRate - Decay factor per unit time distance from latest. (0,1).
- *
- * Brain mapping: Temporal gradient in DMN autobiographical memory
- * reconstruction (Hassabis & Maguire 2007).
+ * Scale each salience by `decayRate ^ (latestEndTime - endTime)`.
+ * `decayRate` in (0, 1).
  */
 export function recencyEditorial<T>(decayRate: number): EditorialStrategy<T> {
   return {
@@ -320,17 +232,9 @@ export function recencyEditorial<T>(decayRate: number): EditorialStrategy<T> {
 }
 
 /**
- * Coherence editorial: suppress episodes that are incoherent with
- * their neighbors.
- *
- * Episodes with low coherence scores relative to adjacent episodes
- * have their salience reduced by the suppression rate.
- *
- * @param metric - How to measure coherence between adjacent episodes.
- * @param suppressionRate - How much to suppress incoherent episodes. (0,1).
- *
- * Brain mapping: Schema-consistent reconstruction in medial PFC
- * (Bartlett 1932; Loftus & Palmer 1974).
+ * Scale each salience by `1 - (1 - c) * suppressionRate`, where `c` is the
+ * mean `metric` score with its neighbours. `suppressionRate` in (0, 1).
+ * Fewer than two episodes pass unchanged.
  */
 export function coherenceEditorial<T>(
   metric: CoherenceMetric<T>,
@@ -354,7 +258,6 @@ export function coherenceEditorial<T>(
         }
         avgCoherence /= neighbors;
 
-        // Suppress by (1 - coherence) * suppressionRate
         const suppression = (1 - avgCoherence) * suppressionRate;
         return {
           ...ep,
@@ -365,16 +268,9 @@ export function coherenceEditorial<T>(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Coherence metrics
-// ---------------------------------------------------------------------------
-
 /**
- * Tag-based coherence: Jaccard similarity of episode tag sets.
- *
- * Returns |intersection| / |union|, or 1 if both tag sets are empty
- * (vacuously coherent). Episodes from a segmenter without a
- * {@link Tagger} have no tags.
+ * Jaccard similarity of the episodes' tags; 1 when both are empty.
+ * Episodes from a segmenter without a {@link Tagger} have no tags.
  */
 export function tagCoherence<T>(): CoherenceMetric<T> {
   return {
@@ -395,34 +291,11 @@ export function tagCoherence<T>(): CoherenceMetric<T> {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Composition bridges
-// ---------------------------------------------------------------------------
-
 /**
- * Bridge: expose narrative coherence as a SelfReport for the
- * Heterophenomenological Observer.
- *
- * PRODUCTIVE TENSION: the Narrative Self and Observer are designed
- * to be in structural opposition. The Narrative Self constructs
- * coherent stories (potentially suppressing veridical but incoherent
- * episodes). The Observer audits those stories against behavioral
- * observations. Neither alone is sufficient: without the Observer,
- * narrative detaches from reality; without narrative, there is no
- * self-model to audit. Together they implement imperfect but
- * functional self-monitoring — analogous to the DMN constructing
- * narratives while the salience network (anterior insula + dACC)
- * monitors them for inconsistency.
- *
- * The narrative's coherence score becomes a self-report that the
- * Observer can compare against external observations of behavioral
- * consistency. Divergence indicates confabulation — the narrative
- * says "I'm coherent" but behavior says otherwise.
- *
- * The report's timestamp is the state's `reconstructedAt`.
- *
- * Maps to mPFC self-referential processing monitored by anterior
- * insula (Northoff et al. 2006; Craig 2009).
+ * Report the current coherence as a {@link SelfReport}, stamped with
+ * `reconstructedAt`, for an Observer to compare against behaviour.
+ * Confidence is the coherence, or 0 when total salience is not positive.
+ * `null` before the first reconstruction.
  */
 export function narrativeAsSelfReport<T>(
   narrative: NarrativeSelf<T>,
@@ -439,24 +312,16 @@ export function narrativeAsSelfReport<T>(
   };
 }
 
-/**
- * Configuration for {@link narrativeAsConsolidationTarget}.
- */
+/** Configuration for {@link narrativeAsConsolidationTarget}. */
 export interface NarrativeConsolidationConfig<T> {
   narrative: NarrativeSelf<T>;
   onConsolidated?: (state: NarrativeState<T>) => void;
 }
 
 /**
- * Bridge: enable narrative trajectories to trigger re-consolidation.
- *
- * When the consolidation loop replays traces, this target
- * reconstructs the narrative and optionally notifies a callback.
- * The narrative benefits from the temporal decoupling of the
- * consolidation loop — reconstruction occurs during "offline" replay.
- *
- * Maps to offline DMN-hippocampal recombination during rest
- * (Andrews-Hanna et al. 2014).
+ * A {@link ConsolidationTarget} that reconstructs the narrative on each
+ * consolidation and passes the state to `onConsolidated`. Ignores the
+ * replayed batch: the narrative reads its own trace source.
  */
 export function narrativeAsConsolidationTarget<T>(
   config: NarrativeConsolidationConfig<T>

@@ -16,31 +16,23 @@ import {
   type EditorialStrategy,
 } from './narrative-self.js';
 
-// ---------------------------------------------------------------------------
-// Test-local helpers
-// ---------------------------------------------------------------------------
-
-/** Create a simple numeric trace. */
+/** `priority` sets the marker's arousal. */
 function trace(content: number, timestamp: number, priority = 1): Trace<number> {
   return { content, timestamp, marker: toSomaticMarker(priority) };
 }
 
-/** Sum aggregator for numeric traces. */
 function sumAggregate(contents: number[]): number {
   return contents.reduce((a, b) => a + b, 0);
 }
 
-/** Last-value aggregator for numeric traces. */
 function lastAggregate(contents: number[]): number {
   return contents[contents.length - 1];
 }
 
-/** Tag a group of numeric traces by the parities of their contents. */
 function parityTagger(traces: readonly Trace<number>[]): string[] {
   return [...new Set(traces.map((t) => (t.content % 2 === 0 ? 'even' : 'odd')))];
 }
 
-/** Create episodes with custom tags for coherence testing. */
 function taggedEpisode(
   id: string,
   tags: string[],
@@ -59,14 +51,7 @@ function taggedEpisode(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe('Narrative Self Aggregator', () => {
-  // -----------------------------------------------------------------------
-  // Temporal segmentation
-  // -----------------------------------------------------------------------
   describe('temporalSegmentation', () => {
     it('groups consecutive traces within maxGap into one episode', () => {
       const seg = temporalSegmentation(5, lastAggregate);
@@ -84,7 +69,7 @@ describe('Narrative Self Aggregator', () => {
       const traces = [
         trace(10, 0),
         trace(20, 2),
-        // gap of 10 > maxGap of 5
+        // gap 10 > maxGap 5
         trace(30, 12),
         trace(40, 14),
       ];
@@ -122,9 +107,6 @@ describe('Narrative Self Aggregator', () => {
     });
   });
 
-  // -----------------------------------------------------------------------
-  // Salience segmentation
-  // -----------------------------------------------------------------------
   describe('salienceSegmentation', () => {
     it('groups traces until a high-priority trace triggers a boundary', () => {
       const seg = salienceSegmentation(5, lastAggregate);
@@ -143,7 +125,7 @@ describe('Narrative Self Aggregator', () => {
       const traces = [
         trace(10, 0, 1),
         trace(20, 1, 1),
-        trace(30, 2, 8), // spike
+        trace(30, 2, 8), // arousal 8 ≥ threshold 5
         trace(40, 3, 1),
       ];
       const episodes = seg.segment(traces);
@@ -161,9 +143,6 @@ describe('Narrative Self Aggregator', () => {
     });
   });
 
-  // -----------------------------------------------------------------------
-  // Recency editorial
-  // -----------------------------------------------------------------------
   describe('recencyEditorial', () => {
     it('recent episodes have higher salience', () => {
       const editorial = recencyEditorial<number>(0.9);
@@ -175,7 +154,6 @@ describe('Narrative Self Aggregator', () => {
 
       const result = editorial.compose(episodes);
 
-      // Most recent (endTime=11) should have highest salience
       expect(result[2].salience).toBeGreaterThan(result[1].salience);
       expect(result[1].salience).toBeGreaterThan(result[0].salience);
     });
@@ -189,40 +167,33 @@ describe('Narrative Self Aggregator', () => {
 
       const result = editorial.compose(episodes);
 
-      // Old episode (t=0, distance=10) should be heavily suppressed: 1 * 0.5^10 ≈ 0.001
+      // 0.5^10 ≈ 0.001
       expect(result[0].salience).toBeLessThan(0.01);
-      // Recent episode should retain full salience: 1 * 0.5^0 = 1
+      // 0.5^0 = 1
       expect(result[1].salience).toBe(1);
     });
   });
 
-  // -----------------------------------------------------------------------
-  // Coherence editorial
-  // -----------------------------------------------------------------------
   describe('coherenceEditorial', () => {
     it('suppresses incoherent episodes', () => {
       const metric = tagCoherence<number>();
       const editorial = coherenceEditorial(metric, 0.8);
 
-      // ep0 and ep1 are coherent (same tags), ep2 is incoherent with neighbors, ep3 is coherent with ep2's tags won't help
+      // Episode 3's tags are disjoint from both neighbours'
       const episodes: Episode<number>[] = [
         { id: '1', content: 10, startTime: 0, endTime: 1, salience: 1, sources: [0], tags: ['a', 'b'] },
         { id: '2', content: 20, startTime: 2, endTime: 3, salience: 1, sources: [2], tags: ['a', 'b'] },
-        { id: '3', content: 30, startTime: 4, endTime: 5, salience: 1, sources: [4], tags: ['x', 'y'] }, // incoherent with neighbors
+        { id: '3', content: 30, startTime: 4, endTime: 5, salience: 1, sources: [4], tags: ['x', 'y'] },
         { id: '4', content: 40, startTime: 6, endTime: 7, salience: 1, sources: [6], tags: ['a', 'b'] },
       ];
 
       const result = editorial.compose(episodes);
 
-      // ep2 (incoherent) should be more suppressed than ep0 and ep1 (coherent neighbors)
       expect(result[2].salience).toBeLessThan(result[0].salience);
       expect(result[2].salience).toBeLessThan(result[1].salience);
     });
   });
 
-  // -----------------------------------------------------------------------
-  // Tag coherence
-  // -----------------------------------------------------------------------
   describe('tagCoherence', () => {
     it('computes Jaccard similarity correctly', () => {
       const metric = tagCoherence<number>();
@@ -230,7 +201,7 @@ describe('Narrative Self Aggregator', () => {
       const a = taggedEpisode('a', ['x', 'y', 'z']);
       const b = taggedEpisode('b', ['x', 'y', 'w']);
 
-      // intersection = {x, y} = 2, union = {x, y, z, w} = 4, Jaccard = 0.5
+      // |{x, y}| / |{x, y, z, w}| = 2 / 4
       expect(metric.score(a, b)).toBe(0.5);
     });
 
@@ -256,9 +227,6 @@ describe('Narrative Self Aggregator', () => {
     });
   });
 
-  // -----------------------------------------------------------------------
-  // createNarrativeSelf
-  // -----------------------------------------------------------------------
   describe('createNarrativeSelf', () => {
     it('basic pipeline: segment -> compose -> state', () => {
       const traces = [trace(10, 0), trace(20, 5), trace(30, 15)];
@@ -292,8 +260,7 @@ describe('Narrative Self Aggregator', () => {
     });
 
     it('tagged episodes lower coherence and the salience of the disjoint episode', () => {
-      // Buffer traces -> segmentation with a tagger -> coherence editorial.
-      // Every trace reaches the arousal threshold, so each is its own episode.
+      // Every trace reaches the arousal threshold, so each is its own episode
       const buffer = createExperienceBuffer<number>(50);
       for (const content of [1, 3, 2, 5, 7]) {
         buffer.encode(content, 1);
@@ -341,7 +308,6 @@ describe('Narrative Self Aggregator', () => {
 
       const state = self.reconstruct();
 
-      // All episodes have same tags → coherence = 1
       expect(state.coherence).toBe(1);
     });
 
@@ -364,9 +330,6 @@ describe('Narrative Self Aggregator', () => {
     });
   });
 
-  // -----------------------------------------------------------------------
-  // Multiple Drafts
-  // -----------------------------------------------------------------------
   it('Multiple Drafts: two NarrativeSelves on same traces produce different states', () => {
     const traces = [
       trace(10, 0),
@@ -378,35 +341,30 @@ describe('Narrative Self Aggregator', () => {
     const recencySelf = createNarrativeSelf({
       traceSource: () => traces,
       segmentation: temporalSegmentation(8, lastAggregate),
-      editorial: recencyEditorial(0.5), // aggressive recency decay
+      editorial: recencyEditorial(0.5),
       coherence: tagCoherence(),
     });
 
     const flatSelf = createNarrativeSelf({
       traceSource: () => traces,
       segmentation: temporalSegmentation(8, lastAggregate),
-      editorial: { compose: (eps) => eps }, // no editorial modification
+      editorial: { compose: (eps) => eps },
       coherence: tagCoherence(),
     });
 
     const recencyState = recencySelf.reconstruct();
     const flatState = flatSelf.reconstruct();
 
-    // Both see same number of episodes but with different salience distributions
     expect(recencyState.trajectory.length).toBe(flatState.trajectory.length);
-    // Total salience differs because recency decays older episodes
+    // Recency decays the older episode
     expect(recencyState.totalSalience).not.toBe(flatState.totalSalience);
   });
 
-  // -----------------------------------------------------------------------
-  // Editorial revision
-  // -----------------------------------------------------------------------
   it('different editorial strategy produces different trajectory', () => {
     const traces = [trace(10, 0), trace(20, 5), trace(30, 10)];
 
     const suppressiveEditorial: EditorialStrategy<number> = {
       compose(episodes) {
-        // Kill salience of all but the last
         return episodes.map((e, i) => ({
           ...e,
           salience: i === episodes.length - 1 ? e.salience : 0,
@@ -434,11 +392,7 @@ describe('Narrative Self Aggregator', () => {
     expect(stateA.totalSalience).toBeGreaterThan(stateB.totalSalience);
   });
 
-  // -----------------------------------------------------------------------
-  // Anti-Cartesian: works with opaque T
-  // -----------------------------------------------------------------------
   it('editorial strategy works with opaque T (no content knowledge)', () => {
-    // Use a completely opaque type — the editorial never inspects content
     interface Opaque {
       readonly _brand: unique symbol;
     }
@@ -463,9 +417,6 @@ describe('Narrative Self Aggregator', () => {
     expect(state.totalSalience).toBe(1 + 0.9 ** 10);
   });
 
-  // -----------------------------------------------------------------------
-  // Composition: Memory Consolidation buffer.traces() as traceSource
-  // -----------------------------------------------------------------------
   it('composes with Memory Consolidation buffer as trace source', () => {
     const buffer = createExperienceBuffer<number>(50);
     buffer.encode(10, 1);
@@ -484,9 +435,6 @@ describe('Narrative Self Aggregator', () => {
     expect(state.trajectory.map((e) => [e.id, e.content])).toEqual([['ep-0-2', 30]]);
   });
 
-  // -----------------------------------------------------------------------
-  // Composition: narrativeAsSelfReport
-  // -----------------------------------------------------------------------
   it('narrativeAsSelfReport produces valid SelfReport', () => {
     const traces = [trace(10, 0), trace(20, 5)];
     const self = createNarrativeSelf({
@@ -497,7 +445,6 @@ describe('Narrative Self Aggregator', () => {
       clock: () => 6,
     });
 
-    // Before reconstruction, no report
     expect(narrativeAsSelfReport(self)).toBeNull();
 
     self.reconstruct();
@@ -512,8 +459,7 @@ describe('Narrative Self Aggregator', () => {
   });
 
   it('narrative report shares the trace time base within an Observer time window', () => {
-    // Buffer and narrative share one clock, so the report's timestamp is
-    // comparable with an observation stamped on that clock.
+    // Buffer, narrative, and observation share one clock
     let now = 100;
     const clock = () => now++;
     const buffer = createExperienceBuffer<number>(50, clock);
@@ -540,9 +486,6 @@ describe('Narrative Self Aggregator', () => {
     expect(observer.detectDivergences().map((d) => d.magnitude)).toEqual([0.75]);
   });
 
-  // -----------------------------------------------------------------------
-  // Composition: Observer detects narrative coherence divergence
-  // -----------------------------------------------------------------------
   it('Observer detects narrative coherence divergence', () => {
     const traces = [trace(10, 0), trace(20, 5)];
     const self = createNarrativeSelf({
@@ -560,7 +503,6 @@ describe('Narrative Self Aggregator', () => {
     });
 
     observer.collectReport(report);
-    // External observation: behavioral consistency is low
     observer.collectObservation({
       content: 0.1,
       probe: 'behavioral-consistency',
@@ -568,13 +510,10 @@ describe('Narrative Self Aggregator', () => {
     });
 
     const divergences = observer.detectDivergences();
-    // Narrative says coherence=1, behavior says 0.1 → divergence detected
+    // Reported coherence 1 vs observed 0.1
     expect(divergences.map((d) => d.magnitude)).toEqual([0.9]);
   });
 
-  // -----------------------------------------------------------------------
-  // Composition: narrativeAsConsolidationTarget
-  // -----------------------------------------------------------------------
   it('narrativeAsConsolidationTarget triggers reconstruction', () => {
     let reconstructed = false;
     const traces = [trace(10, 0), trace(20, 5)];
@@ -598,9 +537,6 @@ describe('Narrative Self Aggregator', () => {
     expect(self.currentState).not.toBeNull();
   });
 
-  // -----------------------------------------------------------------------
-  // Episode salience fully revisable
-  // -----------------------------------------------------------------------
   it('episode salience can reach zero (fully revisable)', () => {
     const zeroing: EditorialStrategy<number> = {
       compose(episodes) {

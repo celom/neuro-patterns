@@ -15,10 +15,6 @@ import {
 } from './counterfactual-engine.js';
 import type { Episode } from './narrative-self.js';
 
-// ---------------------------------------------------------------------------
-// Test-local helpers
-// ---------------------------------------------------------------------------
-
 function emptyContext(): GenerationContext<number> {
   return {
     recentErrors: [],
@@ -40,7 +36,7 @@ function makeEpisode(id: string, content: number, startTime: number, endTime: nu
   return { id, content, startTime, endTime, salience: 1, sources: [startTime], tags: [] };
 }
 
-/** Predictive layer with learnable bias — same as composition.spec.ts helper. */
+/** `predict` adds a bias; `update` moves the bias by 0.1 × error. */
 function createNumericPredictor(bias: number): PredictiveLayer<number> {
   let currentBias = bias;
   return {
@@ -57,7 +53,6 @@ function createNumericPredictor(bias: number): PredictiveLayer<number> {
 }
 
 describe('Counterfactual Engine', () => {
-  // 1. Intervention applies transformation correctly
   it('intervention applies transformation correctly', () => {
     const intervention: Intervention<number> = {
       variable: 'value',
@@ -66,7 +61,6 @@ describe('Counterfactual Engine', () => {
     expect(intervention.apply(10)).toBe(15);
   });
 
-  // 2. Intervention preserves actual state
   it('intervention preserves actual state (immutability)', () => {
     const actual = { x: 10, y: 20 };
     const intervention: Intervention<{ x: number; y: number }> = {
@@ -77,7 +71,6 @@ describe('Counterfactual Engine', () => {
     expect(actual.x).toBe(10);
   });
 
-  // 3. Scenario captures actual + hypothetical pairing
   it('scenario captures actual + hypothetical pairing', () => {
     const intervention: Intervention<number> = {
       variable: 'v',
@@ -94,16 +87,13 @@ describe('Counterfactual Engine', () => {
     expect(scenario.source).toBe('test');
   });
 
-  // 4-5. predictiveLayerAsSimulator bridge
   it('predictiveLayerAsSimulator calls predict without update', () => {
     const layer = createNumericPredictor(5);
     const sim = predictiveLayerAsSimulator(layer);
 
-    // Simulate — should use predict only
     const result = sim.simulate(10);
     expect(result).toBe(15); // 10 + 5
 
-    // Simulate again — bias should NOT have changed
     const result2 = sim.simulate(10);
     expect(result2).toBe(15);
   });
@@ -112,15 +102,12 @@ describe('Counterfactual Engine', () => {
     const layer = createNumericPredictor(5);
     const sim = predictiveLayerAsSimulator(layer);
 
-    // Use the simulator
     sim.simulate(100);
     sim.simulate(200);
 
-    // The original layer should still have its original bias
     expect(layer.predict(0)).toBe(5);
   });
 
-  // 6-7. Error-driven generator
   it('error-driven generator produces scenarios from highest errors', () => {
     const gen = errorDrivenGenerator<number>(
       (actual, errorIdx) => ({
@@ -134,7 +121,7 @@ describe('Counterfactual Engine', () => {
 
     expect(scenarios.length).toBeGreaterThan(0);
     expect(scenarios[0].source).toBe('error-driven');
-    // Should prioritize highest error (index 1, value 0.9)
+    // Index 1 holds the largest error, 0.9
     expect(scenarios[0].interventions[0].variable).toBe('error-1');
   });
 
@@ -152,7 +139,6 @@ describe('Counterfactual Engine', () => {
     expect(scenarios.length).toBe(2);
   });
 
-  // 8. Narrative-branch generator
   it('narrative-branch generator branches at episode boundaries', () => {
     const gen = narrativeBranchGenerator<number>(
       (actual, episode) => ({
@@ -173,7 +159,6 @@ describe('Counterfactual Engine', () => {
     expect(scenarios[0].interventions[0].variable).toBe('branch-ep1');
   });
 
-  // 9-10. Stochastic generator
   it('stochastic generator produces requested count of scenarios', () => {
     const gen = stochasticGenerator<number>(
       (actual, breadth) => ({
@@ -202,7 +187,6 @@ describe('Counterfactual Engine', () => {
     expect(capturedBreadth).toBe(0.8);
   });
 
-  // 11. absoluteContrast evaluator
   it('absoluteContrast returns absolute difference', () => {
     const evaluator = absoluteContrast();
     expect(evaluator.contrast(15, 10)).toBe(5);
@@ -210,7 +194,6 @@ describe('Counterfactual Engine', () => {
     expect(evaluator.contrast(10, 10)).toBe(0);
   });
 
-  // 12. Full pipeline: generate -> simulate -> evaluate
   it('createCounterfactualEngine: full pipeline', () => {
     const layer = createNumericPredictor(5);
     const sim = predictiveLayerAsSimulator(layer);
@@ -240,7 +223,6 @@ describe('Counterfactual Engine', () => {
     }
   });
 
-  // 13. Engine respects maxScenarios budget
   it('engine respects maxScenarios budget', () => {
     const sim = predictiveLayerAsSimulator(createNumericPredictor(0));
     const gen = stochasticGenerator<number>(
@@ -259,11 +241,9 @@ describe('Counterfactual Engine', () => {
     expect(outcomes.length).toBe(5);
   });
 
-  // 14. Outcomes sorted by contrastive value descending
   it('outcomes sorted by contrastive value descending', () => {
     const sim = predictiveLayerAsSimulator(createNumericPredictor(0));
 
-    // Generator that produces scenarios with known different contrasts
     let callIdx = 0;
     const gen = stochasticGenerator<number>(
       (actual) => {
@@ -290,7 +270,6 @@ describe('Counterfactual Engine', () => {
     }
   });
 
-  // 15. Empty context with no generators
   it('empty generators produce empty outcomes', () => {
     const sim = predictiveLayerAsSimulator(createNumericPredictor(0));
     const engine = createCounterfactualEngine({
@@ -302,7 +281,6 @@ describe('Counterfactual Engine', () => {
     expect(engine.evaluate(100, emptyContext())).toEqual([]);
   });
 
-  // 16. Multiple generators merge
   it('multiple generators merge their scenarios', () => {
     const sim = predictiveLayerAsSimulator(createNumericPredictor(0));
     const gen1 = stochasticGenerator<number>(
@@ -325,7 +303,6 @@ describe('Counterfactual Engine', () => {
     expect(outcomes.length).toBe(5);
   });
 
-  // 17. outcomesAsTraces bridge
   it('outcomesAsTraces: high-contrastive -> high-priority traces', () => {
     const outcomes: CounterfactualOutcome<number>[] = [
       {
@@ -393,9 +370,7 @@ describe('Counterfactual Engine', () => {
     expect(run()).toEqual(first);
   });
 
-  // 18. Composition: Memory Consolidation traces as simulation substrate
   it('composition: consolidated knowledge informs simulation', () => {
-    // Train a predictor (simulating consolidated knowledge)
     const layer = createNumericPredictor(0);
     for (let i = 0; i < 50; i++) {
       const pred = layer.predict(10);
@@ -403,14 +378,11 @@ describe('Counterfactual Engine', () => {
       layer.update(err);
     }
 
-    // Now use that trained layer as simulator
     const sim = predictiveLayerAsSimulator(layer);
     const result = sim.simulate(10);
-    // Should predict close to 10 (well-trained)
     expect(Math.abs(result - 10)).toBeLessThan(1);
   });
 
-  // 19. Composition: Narrative Self episodes as branch points
   it('composition: narrative episodes drive counterfactual branching', () => {
     const sim = predictiveLayerAsSimulator(createNumericPredictor(0));
     const gen = narrativeBranchGenerator<number>(
@@ -436,7 +408,6 @@ describe('Counterfactual Engine', () => {
     expect(outcomes.length).toBe(2);
   });
 
-  // 20. Composition: Observer divergences drive generation
   it('divergence-driven generator produces scenarios from the highest-magnitude divergences', () => {
     const gen = divergenceDrivenGenerator<number>(
       (actual, idx) => ({
@@ -503,7 +474,6 @@ describe('Counterfactual Engine', () => {
     expect(outcomes.map((o) => o.contrastiveValue)).toEqual([30, 20, 10]);
   });
 
-  // 21. Composition: DA modulates exploration breadth
   it('composition: DA modulates exploration breadth', () => {
     const breadths: number[] = [];
     const gen = stochasticGenerator<number>(
@@ -521,16 +491,13 @@ describe('Counterfactual Engine', () => {
       maxScenarios: 10,
     });
 
-    // Low DA -> narrow
     engine.evaluate(0, { ...emptyContext(), explorationBreadth: 0.1 });
-    // High DA -> broad
     engine.evaluate(0, { ...emptyContext(), explorationBreadth: 0.9 });
 
     expect(breadths[0]).toBe(0.1);
     expect(breadths[1]).toBe(0.9);
   });
 
-  // 22. Anti-Cartesian: simulator has no side effects
   it('anti-Cartesian: simulator has no side effects on source layer', () => {
     const layer = createNumericPredictor(5);
     const sim = predictiveLayerAsSimulator(layer);
@@ -546,16 +513,13 @@ describe('Counterfactual Engine', () => {
       maxScenarios: 10,
     });
 
-    // Run many evaluations
     for (let i = 0; i < 20; i++) {
       engine.evaluate(i * 10, emptyContext());
     }
 
-    // Layer bias should be unchanged
     expect(layer.predict(0)).toBe(5);
   });
 
-  // 23. maxScenarios bounds returned outcomes; generators bound simulation
   it('maxScenarios truncates after every scenario is simulated and ranked', () => {
     let simulations = 0;
     const sim = {
@@ -564,7 +528,7 @@ describe('Counterfactual Engine', () => {
         return hypothetical;
       },
     };
-    // 5 generators each producing 10 scenarios = 50 total, offsets 1..50
+    // 5 generators × 10 scenarios, offsets 1..50
     let offset = 0;
     const generators = Array.from({ length: 5 }, () =>
       stochasticGenerator<number>(() => {
@@ -584,7 +548,7 @@ describe('Counterfactual Engine', () => {
 
     // 50 scenarios + the actual state
     expect(simulations).toBe(51);
-    // The 7 returned are the highest-contrast of all 50, generated last
+    // The 7 highest contrasts of all 50, generated last
     expect(outcomes.map((o) => o.contrastiveValue)).toEqual([
       50, 49, 48, 47, 46, 45, 44,
     ]);

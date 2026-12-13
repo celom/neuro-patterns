@@ -14,10 +14,6 @@ import {
 import { predictiveLayerAsSimulator } from './counterfactual-engine.js';
 import type { PredictiveLayer } from './predictive-loop.js';
 
-// ---------------------------------------------------------------------------
-// Test-local helpers
-// ---------------------------------------------------------------------------
-
 function numericAccuracy(pred: number, actual: number): number {
   return 1 / (1 + Math.abs(pred - actual));
 }
@@ -41,7 +37,7 @@ function defaultConfig(tapValue = 0) {
   };
 }
 
-/** Lower-stance predictor that maps the observation through `fn`. */
+/** Lower-stance predictor returning `fn(observation)`. */
 function predictorOf(
   fn: (observation: number) => number,
   confidence = 1
@@ -49,7 +45,7 @@ function predictorOf(
   return { predict: (observation) => ({ prediction: fn(observation), confidence }) };
 }
 
-/** Runs `cycles` interpret/score cycles against a system that always emits `actual`. */
+/** Run `cycles` interpret/score cycles; the system always emits `actual`. */
 function runCycles(
   adapter: { interpret(): unknown; scorePrediction(actual: number): number },
   cycles: number,
@@ -61,7 +57,7 @@ function runCycles(
   }
 }
 
-/** Predictive layer with learnable bias — reused from composition helpers. */
+/** Predicts `context + bias`; `update` adds 0.1 × error to the bias. */
 function createNumericPredictor(bias: number): PredictiveLayer<number> {
   let currentBias = bias;
   return {
@@ -78,9 +74,6 @@ function createNumericPredictor(bias: number): PredictiveLayer<number> {
 }
 
 describe('Intentional Stance Adapter', () => {
-  // -----------------------------------------------------------------------
-  // Belief inference strategies
-  // -----------------------------------------------------------------------
   describe('belief inference', () => {
     it('latestOutputBelief captures most recent observation', () => {
       const strategy = latestOutputBelief<number>();
@@ -97,7 +90,7 @@ describe('Intentional Stance Adapter', () => {
       expect(strategy.infer(2).content).toBe(2);
       expect(strategy.infer(4).content).toBe(3); // avg(2,4)
       expect(strategy.infer(6).content).toBe(4); // avg(2,4,6)
-      expect(strategy.infer(8).content).toBe(6); // avg(4,6,8) — window slides
+      expect(strategy.infer(8).content).toBe(6); // avg(4,6,8): window slides
     });
 
     it('trendBelief confidence increases with observations up to window', () => {
@@ -131,21 +124,17 @@ describe('Intentional Stance Adapter', () => {
     });
   });
 
-  // -----------------------------------------------------------------------
-  // Desire inference strategies
-  // -----------------------------------------------------------------------
   describe('desire inference', () => {
     it('directionalDesire infers trend from consecutive observations', () => {
       const direction = (curr: number, prev: number) => curr - prev;
       const strategy = directionalDesire(direction);
 
-      const first = strategy.infer(10); // first observation — no direction yet
+      const first = strategy.infer(10); // first observation: no direction
       const desire = strategy.infer(15); // direction = +5
 
       expect(first.content).toBe(10);
       expect(first.strength).toBe(0);
-      // Projects continuation: observation + direction
-      expect(desire.content).toBe(20);
+      expect(desire.content).toBe(20); // 15 + 5
       expect(desire.strength).toBe(1);
     });
 
@@ -176,7 +165,6 @@ describe('Intentional Stance Adapter', () => {
       const desire = strategy.infer(90); // error = 10
 
       expect(desire.strength).toBe(10 / 11);
-      // Larger error → stronger desire
       const desire2 = strategy.infer(50); // error = 50
       expect(desire2.strength).toBeGreaterThan(desire.strength);
     });
@@ -201,9 +189,6 @@ describe('Intentional Stance Adapter', () => {
     });
   });
 
-  // -----------------------------------------------------------------------
-  // Rationalizer
-  // -----------------------------------------------------------------------
   describe('rationalizer', () => {
     it('linearRationalizer interpolates between belief and desire', () => {
       const interpolate = (b: number, d: number, step: number) =>
@@ -247,9 +232,6 @@ describe('Intentional Stance Adapter', () => {
     });
   });
 
-  // -----------------------------------------------------------------------
-  // Adapter core
-  // -----------------------------------------------------------------------
   describe('adapter core', () => {
     it('interpret returns belief, desire, and prediction', () => {
       const adapter = createIntentionalStanceAdapter(defaultConfig(42));
@@ -299,20 +281,20 @@ describe('Intentional Stance Adapter', () => {
       adapter.interpret(); // observes 10, predicts 10
       const score = adapter.scorePrediction(10);
 
-      expect(score).toBe(1); // perfect match
+      expect(score).toBe(1);
     });
 
     it('scorePrediction returns low score for wrong prediction', () => {
       const adapter = createIntentionalStanceAdapter({
         ...defaultConfig(10),
-        rationalizer: linearRationalizer<number>(() => 999, 1), // predicts 999
+        rationalizer: linearRationalizer<number>(() => 999, 1),
         accuracy: exactAccuracy,
       });
 
       adapter.interpret();
       const score = adapter.scorePrediction(10);
 
-      expect(score).toBe(0); // wrong
+      expect(score).toBe(0);
     });
 
     it('default stance is intentional', () => {
@@ -321,11 +303,8 @@ describe('Intentional Stance Adapter', () => {
     });
   });
 
-  // -----------------------------------------------------------------------
-  // Stance hierarchy
-  // -----------------------------------------------------------------------
   describe('stance hierarchy', () => {
-    /** Tap emits 10; the system's actual next behavior is 0 throughout. */
+    /** Tap emits 10; actual behavior is 0 throughout. */
     function hierarchyConfig() {
       return {
         ...defaultConfig(10),
@@ -380,7 +359,7 @@ describe('Intentional Stance Adapter', () => {
         stance: 'physical',
         confidence: 0.4,
       });
-      // The score is the physical prediction's accuracy.
+      // Scores the physical prediction.
       expect(adapter.scorePrediction(0)).toBe(1);
       expect(adapter.lastAccuracy()).toBe(1);
     });
@@ -437,11 +416,10 @@ describe('Intentional Stance Adapter', () => {
       runCycles(adapter, 6);
       expect(adapter.currentStance()).toBe('design');
 
-      // The rationalizer predicts correctly again.
       intentionalPrediction = 0;
-      runCycles(adapter, 1); // its window is [0, 0, 1], avg = 0.33 < 0.5
+      runCycles(adapter, 1); // its window [0, 0, 1], avg 0.33 < 0.5
       expect(adapter.currentStance()).toBe('design');
-      runCycles(adapter, 1); // [0, 1, 1], avg = 0.67 >= 0.5
+      runCycles(adapter, 1); // [0, 1, 1], avg 0.67 >= 0.5
       expect(adapter.currentStance()).toBe('intentional');
       expect(adapter.interpret().prediction.stance).toBe('intentional');
     });
@@ -493,11 +471,11 @@ describe('Intentional Stance Adapter', () => {
         designPredictor: predictorOf((obs) => obs),
       });
 
-      // 2 wrong: the window is not full, no demotion yet
+      // 2 wrong: window not full, no demotion
       runCycles(adapter, 2);
       expect(adapter.currentStance()).toBe('intentional');
 
-      // 1 right — window is [0, 0, 1], avg = 0.33 < 0.5
+      // 1 right: window [0, 0, 1], avg 0.33 < 0.5
       prediction = 0;
       runCycles(adapter, 1);
 
@@ -505,9 +483,6 @@ describe('Intentional Stance Adapter', () => {
     });
   });
 
-  // -----------------------------------------------------------------------
-  // Anti-Cartesian enforcement
-  // -----------------------------------------------------------------------
   describe('anti-Cartesian', () => {
     it('BehaviorTap cannot mutate wrapped system', () => {
       const system = { value: 42, secret: 'unchanged' };
@@ -520,13 +495,11 @@ describe('Intentional Stance Adapter', () => {
         tap,
       });
 
-      // Run adapter many times
       for (let i = 0; i < 10; i++) {
         adapter.interpret();
         adapter.scorePrediction(42);
       }
 
-      // System is untouched
       expect(system.value).toBe(42);
       expect(system.secret).toBe('unchanged');
     });
@@ -535,11 +508,9 @@ describe('Intentional Stance Adapter', () => {
       let counter = 0;
       const systemStep = () => ++counter;
 
-      // Run system alone: 3 steps
       counter = 0;
       const baseline = [systemStep(), systemStep(), systemStep()];
 
-      // Run system through adapter: 3 steps
       counter = 0;
       const tap: BehaviorTap<number> = { observe: systemStep };
       const adapter = createIntentionalStanceAdapter({
@@ -553,16 +524,13 @@ describe('Intentional Stance Adapter', () => {
         throughAdapter.push(result.belief.content);
       }
 
-      // Sequences are identical — adapter is purely observational
       expect(throughAdapter).toEqual(baseline);
     });
 
     it('adapter works identically on simulated behavior (substrate independence)', () => {
-      // Use a counterfactual engine simulator as the behavior source
       const layer = createNumericPredictor(5);
       const sim = predictiveLayerAsSimulator(layer);
 
-      // Simulate hypothetical behavior
       const simulatedValues = [10, 20, 30].map((v) => sim.simulate(v));
       let idx = 0;
 
@@ -578,15 +546,11 @@ describe('Intentional Stance Adapter', () => {
       const r1 = adapter.interpret();
       const r2 = adapter.interpret();
 
-      // Adapter produces beliefs from simulated behavior
       expect(r1.belief.content).toBe(15); // simulate(10) = 15
       expect(r2.belief.content).toBe(25); // simulate(20) = 25
     });
   });
 
-  // -----------------------------------------------------------------------
-  // Composition bridges
-  // -----------------------------------------------------------------------
   describe('composition bridges', () => {
     it('stanceAsSelfReport produces valid SelfReport for Observer', () => {
       const adapter = createIntentionalStanceAdapter({
@@ -615,12 +579,10 @@ describe('Intentional Stance Adapter', () => {
         accuracy: exactAccuracy,
       });
 
-      // Perfect predictions
       adapter.interpret();
       adapter.scorePrediction(10);
       const goodReport = stanceAsSelfReport(adapter);
 
-      // Now make adapter with wrong predictions
       const badAdapter = createIntentionalStanceAdapter({
         ...defaultConfig(10),
         rationalizer: linearRationalizer<number>(() => 999, 1),

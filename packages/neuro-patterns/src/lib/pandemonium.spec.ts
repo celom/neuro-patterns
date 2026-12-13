@@ -78,7 +78,6 @@ describe('Pandemonium', () => {
     });
 
     it('selected matches compete() output', () => {
-      // Use deterministic demons so both calls produce the same result
       const deterministic: Demon<string, string>[] = [
         { evaluate: () => ({ output: 'a', strength: 0.9 }) },
         { evaluate: () => ({ output: 'b', strength: 0.5 }) },
@@ -99,7 +98,6 @@ describe('Pandemonium', () => {
       );
       const selectedOutputs = new Set(trace.selected.map((b) => b.output));
       const suppressedOutputs = new Set(trace.suppressed.map((b) => b.output));
-      // Disjoint: no output in both sets
       for (const o of selectedOutputs) {
         expect(suppressedOutputs.has(o)).toBe(false);
       }
@@ -266,6 +264,7 @@ describe('Pandemonium', () => {
       const p = createPandemonium(fixed, strategy);
       const setTemp: (t: number) => void = strategy.setTemperature;
 
+      // P(a) = 1 / (1 + e^(-(2 - 1) / T))
       expect(strategy.temperature).toBe(1);
       expect(p.compete('x')[0].strength).toBeCloseTo(1 / (1 + Math.exp(-1)));
 

@@ -1,152 +1,97 @@
-/**
- * A single level in a predictive hierarchy. Each layer predicts its
- * bottom-up evidence from a top-down context, measures the mismatch,
- * and updates its internal model from the error signal.
- */
+/** One level of a {@link PredictiveHierarchy}. */
 export interface PredictiveLayer<T> {
   /**
-   * Generate a prediction from the given context. In a hierarchy the
-   * context is the prediction of the layer above; the top layer's
-   * context is the hierarchy input.
+   * Predict from `context`: the prediction of the layer above, or the
+   * hierarchy input for the top layer.
    */
   predict(context: T): T;
   /**
-   * Measure the mismatch between a prediction and the actual value.
-   * In a hierarchy the actual is the error of the layer below; the
-   * bottom layer's actual is the hierarchy input.
+   * Return the mismatch. `actual` is the error of the layer below, or the
+   * hierarchy input for the bottom layer.
    */
   computeError(prediction: T, actual: T): T;
   /**
-   * Adjust the layer's internal model using the error signal.
-   * `precision` is the hierarchy's current weight on prediction errors
-   * ({@link PredictiveHierarchy.precision}); a precision-weighted layer
-   * scales its adjustment by it.
+   * Adjust the layer's model. The hierarchy passes its current
+   * {@link PredictiveHierarchy.precision} as `precision`.
    */
   update(error: T, precision?: number): void;
-  /**
-   * Optional: expose the layer's current internal state for
-   * introspection. Supports composition with Observer, Narrative Self,
-   * and Neuromodulatory Dial without requiring escape hatches.
-   * Implementations that are genuinely opaque (e.g. neural network
-   * weights) may omit this.
-   */
+  /** Current internal state, for introspection. */
   state?(): T;
 }
 
-/**
- * Options for iterative settling. The hierarchy runs predict-error-update
- * sweeps until the error convergence predicate is satisfied or the
- * iteration budget is exhausted — whichever comes first.
- */
+/** Stop conditions for {@link PredictiveHierarchy.settle}; whichever comes first. */
 export interface SettleOptions<T> {
-  /** Maximum number of sweeps to run. */
+  /** Maximum sweeps. At least 1. */
   maxIterations: number;
   /**
-   * Return true when the hierarchy has settled sufficiently.
-   * Receives the current cycle's errors and the iteration index.
-   * When omitted, the hierarchy always runs all maxIterations sweeps.
+   * Called after each sweep with its errors and 0-based index; `true`
+   * stops settling. Omitted: run all `maxIterations` sweeps.
    */
   hasConverged?: (errors: T[], iteration: number) => boolean;
 }
 
 /**
- * A stack of {@link PredictiveLayer}s that iteratively refine an
- * internal model: predictions flow top-down, error signals flow
- * bottom-up. Each layer predicts the error of the layer below, given
- * the prediction of the layer above as context.
+ * Stack of {@link PredictiveLayer}s: predictions flow top-down, errors
+ * bottom-up.
  */
 export interface PredictiveHierarchy<T> {
-  /** The ordered layers, from bottom (closest to input) to top. */
+  /** Bottom (closest to input) to top. */
   layers: PredictiveLayer<T>[];
   /**
-   * Run one full predict-error-update sweep across all layers and
-   * return the hierarchy's post-update prediction of the input
-   * ({@link CycleTrace.output}). Equivalent to
+   * Run one sweep and return {@link CycleTrace.output}. Same as
    * `settle(input, { maxIterations: 1 }).output`.
    */
   process(input: T): T;
-  /**
-   * Run one full predict-error-update sweep and return a
-   * {@link CycleTrace} capturing every intermediate value.
-   */
+  /** Run one sweep and return its {@link CycleTrace}. */
   processWithTrace(input: T): CycleTrace<T>;
-  /**
-   * Iteratively run predict-error-update sweeps until convergence or
-   * budget exhaustion. Returns a {@link SettlingTrace} containing
-   * per-iteration snapshots. This is the primary API for predictive
-   * coding — single-sweep `process()` is the degenerate case.
-   */
+  /** Run sweeps until {@link SettleOptions} stops them. */
   settle(input: T, options: SettleOptions<T>): SettlingTrace<T>;
   /**
-   * Set the precision: the weight on prediction errors, passed to every
-   * {@link PredictiveLayer.update} from the next sweep on. Callable
-   * detached from the hierarchy.
+   * Set the weight on prediction errors passed to every
+   * {@link PredictiveLayer.update}. Applies from the next sweep; callable
+   * detached.
    */
   setPrecision: (g: number) => void;
-  /** The current precision. Starts at 1. */
+  /** Starts at 1. */
   precision(): number;
 }
 
-/**
- * A trace of all intermediate values from one processing cycle.
- * Pure data.
- */
+/** Intermediate values of one sweep, indexed by layer. */
 export interface CycleTrace<T> {
-  /**
-   * Bottom-up evidence per layer. `actuals[0]` is the raw input;
-   * `actuals[i + 1]` is `errors[i]`.
-   */
+  /** `actuals[0]` is the input; `actuals[i + 1]` is `errors[i]`. */
   actuals: T[];
   /**
-   * Top-down predictions per layer, generated before any update. The
-   * top layer predicts from the raw input; layer `i` predicts from
-   * `predictions[i + 1]`.
+   * Predictions before any update. The top layer predicts from the input;
+   * layer `i` from `predictions[i + 1]`.
    */
   predictions: T[];
-  /**
-   * Per-layer errors:
-   * `layers[i].computeError(predictions[i], actuals[i])`.
-   */
+  /** `layers[i].computeError(predictions[i], actuals[i])`. */
   errors: T[];
-  /**
-   * The bottom layer's prediction from a top-down pass run after all
-   * updates: the hierarchy's post-update prediction of the input
-   * (same as `process()` return).
-   */
+  /** The bottom layer's prediction from a top-down pass after all updates. */
   output: T;
 }
 
-/**
- * The full record of an iterative settling run. Contains the trace
- * from each iteration and whether the hierarchy converged before
- * exhausting its iteration budget.
- */
+/** Record of a {@link PredictiveHierarchy.settle} run. */
 export interface SettlingTrace<T> {
-  /** Per-iteration cycle traces, in order. */
+  /** One trace per sweep, in order. */
   iterations: CycleTrace<T>[];
-  /** True if {@link SettleOptions.hasConverged} returned true. */
+  /** Whether {@link SettleOptions.hasConverged} returned `true`. */
   converged: boolean;
-  /** Number of iterations actually executed. */
   iterationCount: number;
-  /** The final output (same as last iteration's output). */
+  /** The last iteration's output. */
   output: T;
 }
 
 /**
- * Create a {@link PredictiveHierarchy} from an ordered list of layers.
- * Each sweep runs three steps:
+ * Create a {@link PredictiveHierarchy} over `layers`, ordered bottom to top.
+ * Each sweep:
  *
- * 1. Top-down: the top layer predicts from the input; every other layer
- *    predicts from the prediction of the layer above.
- * 2. Bottom-up: the bottom layer computes its error against the input;
- *    every other layer computes its error against the error of the
- *    layer below. Each layer updates from its error and the current
+ * 1. Top-down: each layer predicts from the prediction above; the top
+ *    layer from the input.
+ * 2. Bottom-up: each layer computes its error against the error below
+ *    (the bottom layer against the input), then updates with the current
  *    precision.
- * 3. Top-down again with the updated layers; the bottom layer's
- *    prediction is the output.
- *
- * @param layers - Ordered from bottom (closest to raw input) to top.
- * @return A PredictiveHierarchy that orchestrates the full predictive loop.
+ * 3. Top-down again; the bottom layer's prediction is the output.
  */
 export function createPredictiveHierarchy<T>(
   layers: PredictiveLayer<T>[],

@@ -32,7 +32,7 @@ describe('ExperienceBuffer', () => {
     buffer.encode(1);
     buffer.encode(2);
     buffer.encode(3);
-    buffer.encode(4); // should evict 1
+    buffer.encode(4);
 
     expect(buffer.size).toBe(3);
     expect(buffer.capacity).toBe(3);
@@ -160,7 +160,7 @@ describe('ReplayStrategy', () => {
   describe('prioritizedReplay', () => {
     it('should select highest-arousal traces', () => {
       const strategy = prioritizedReplay<number>(2);
-      const traces = makeTraces(5); // arousal: 1,2,3,4,5
+      const traces = makeTraces(5); // arousal 1..5
       const batch = strategy.select(traces);
 
       expect(batch).toHaveLength(2);
@@ -173,7 +173,7 @@ describe('ReplayStrategy', () => {
   describe('sequentialReplay', () => {
     it('should return the most recent traces by timestamp', () => {
       const strategy = sequentialReplay<number>(3);
-      const traces = makeTraces(5); // timestamps: 0,1,2,3,4
+      const traces = makeTraces(5); // timestamps 0..4
       const batch = strategy.select(traces);
 
       expect(batch).toHaveLength(3);
@@ -196,7 +196,7 @@ describe('ReplayStrategy', () => {
       'should offer $name only traces within the window of the newest',
       ({ inner }) => {
         const strategy = windowedReplay(inner, 1);
-        const batch = strategy.select(makeTraces(5)); // timestamps: 0..4
+        const batch = strategy.select(makeTraces(5)); // timestamps 0..4
 
         expect(sortedTimestamps(batch)).toEqual([3, 4]);
       }
@@ -230,7 +230,7 @@ describe('ReplayStrategy', () => {
 
     it('should make older traces eligible on the next cycle when the setter widens the window', () => {
       const buffer = createExperienceBuffer<number>(10);
-      for (let i = 0; i < 5; i++) buffer.encode(i); // timestamps: 0..4
+      for (let i = 0; i < 5; i++) buffer.encode(i); // timestamps 0..4
 
       const batches: number[][] = [];
       const target: ConsolidationTarget<number> = {
@@ -243,7 +243,7 @@ describe('ReplayStrategy', () => {
 
       loop.cycle();
 
-      // Passed detached, as a dial gain function receives it.
+      // Detached, as a dial gain function receives it.
       const setWindow: (w: number) => void = strategy.setTemporalWindow;
       setWindow(3);
       loop.cycle();
@@ -281,7 +281,6 @@ describe('ConsolidationLoop', () => {
 
     expect(consolidated).toHaveLength(1);
     expect(consolidated[0]).toHaveLength(2);
-    // The target receives the buffer's own trace objects
     for (const trace of consolidated[0]) {
       expect(buffer.traces()).toContain(trace);
     }
@@ -363,10 +362,7 @@ describe('ConsolidationLoop', () => {
   });
 });
 
-/**
- * A ConsolidationTarget that maintains a running mean of all consolidated
- * values. A real target that actually learns from replay.
- */
+/** Keeps the running mean of consolidated contents. */
 function createAccumulatingTarget(): ConsolidationTarget<number> & {
   mean(): number;
   count: number;
@@ -400,17 +396,16 @@ describe('Behavioral integration: consolidation with a real target', () => {
       target
     );
 
-    // Task A: encode values near +100
+    // Task A: 95..104
     for (let i = 0; i < 20; i++) {
       buffer.encode(95 + Math.floor(i % 10));
     }
 
-    // Task B: encode values near -100 (temporally separated)
+    // Task B: -104..-95
     for (let i = 0; i < 20; i++) {
       buffer.encode(-95 - Math.floor(i % 10));
     }
 
-    // Consolidation cycles replay interleaved traces from both tasks
     for (let i = 0; i < 10; i++) {
       loop.cycle();
     }
@@ -430,7 +425,7 @@ describe('Behavioral integration: consolidation with a real target', () => {
       replayTarget
     );
 
-    // Phase 1: Task A — values near +100
+    // Task A: 95..104
     const taskAValues = Array.from({ length: 20 }, (_, i) => 95 + (i % 10));
     for (const v of taskAValues) {
       replayBuffer.encode(v);
@@ -439,7 +434,7 @@ describe('Behavioral integration: consolidation with a real target', () => {
       loop.cycle();
     }
 
-    // Phase 2: Task B — values near -100
+    // Task B: -104..-95
     const taskBValues = Array.from({ length: 20 }, (_, i) => -95 - (i % 10));
     for (const v of taskBValues) {
       replayBuffer.encode(v);
@@ -455,10 +450,6 @@ describe('Behavioral integration: consolidation with a real target', () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// StorageBackend + createDurableTarget
-// ---------------------------------------------------------------------------
 
 function inMemoryBackend<S>(): StorageBackend<S> & { stored: S | null } {
   let stored: S | null = null;
@@ -518,7 +509,7 @@ describe('createDurableTarget', () => {
     target.consolidate([{ content: 5, timestamp: 0, marker: toSomaticMarker(1) }]);
     target.consolidate([{ content: 3, timestamp: 1, marker: toSomaticMarker(1) }]);
 
-    expect(backend.stored).toBe(8); // 5 + 3
+    expect(backend.stored).toBe(8);
   });
 
   it('reduce receives full Trace objects with somatic markers', () => {
@@ -572,10 +563,6 @@ describe('createDurableTarget', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// ConsolidationGate + createGatedTarget
-// ---------------------------------------------------------------------------
-
 describe('createGatedTarget', () => {
   function mockGate(depthValue: number) {
     return { depth: () => depthValue };
@@ -628,12 +615,10 @@ describe('createGatedTarget', () => {
       threshold: 0.3,
     });
 
-    // Buffer two batches while closed
     gated.consolidate([{ content: 1, timestamp: 0, marker: toSomaticMarker(1) }]);
     gated.consolidate([{ content: 2, timestamp: 1, marker: toSomaticMarker(1) }]);
     expect(received).toHaveLength(0);
 
-    // Open the gate
     depthValue = 0.5;
     gated.consolidate([{ content: 3, timestamp: 2, marker: toSomaticMarker(1) }]);
 
@@ -678,7 +663,7 @@ describe('createGatedTarget', () => {
     });
     const trace = { content: 1, timestamp: 0, marker: toSomaticMarker(1) };
 
-    gated.consolidate([trace]); // closed: buffered
+    gated.consolidate([trace]); // 0.1 < 0.3: buffered
     depthValue = 0.4;
     gated.consolidate([trace]);
     depthValue = 0.9;

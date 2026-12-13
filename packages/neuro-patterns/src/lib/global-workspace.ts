@@ -1,56 +1,34 @@
 /** A message competing for workspace access. */
 export interface Broadcast<T> {
-  /** The payload disseminated to subscribers when this broadcast wins. */
   content: T;
-  /**
-   * Name the producing specialist is subscribed under. The workspace
-   * withholds a winning broadcast from the subscriber with this name.
-   */
+  /** Subscription name of the producer. The winner is withheld from it. */
   source: string;
-  /** Priority score — higher salience wins the competition. */
+  /** The highest salience wins. */
   salience: number;
 }
 
-/**
- * A domain-specific processor that proposes broadcasts and reacts to
- * broadcasts from other specialists.
- */
+/** Proposes broadcasts and receives winners from other specialists. */
 export interface Specialist<T> {
-  /**
-   * Evaluate input and optionally produce a broadcast to compete for
-   * workspace access. Its `source` is the specialist's subscription name.
-   */
+  /** Return a broadcast sourced under this specialist's subscription name, or `null`. */
   propose(input: T): Broadcast<T> | null;
-  /** Handle a winning broadcast from another specialist. */
   receive(broadcast: Broadcast<T>): void;
 }
 
 /**
- * A shared bottleneck where broadcasts compete for access. On each
- * ignition cycle the highest-salience broadcast wins and is disseminated
- * to every subscribed specialist except the source.
+ * Bottleneck where broadcasts compete. Each ignition delivers the
+ * highest-salience broadcast to every subscriber except its source.
  */
 export interface Workspace<T> {
-  /** Queue a broadcast for the next ignition cycle. */
+  /** Queue a broadcast for the next ignition. */
   submit(broadcast: Broadcast<T>): void;
-  /** Register a specialist under `name` to propose and receive broadcasts. */
   subscribe(name: string, specialist: Specialist<T>): void;
-  /**
-   * Poll every subscriber's `propose(input)`, submit the non-null
-   * proposals, and {@link Workspace.ignite | ignite}. Broadcasts already
-   * pending compete with the proposals.
-   */
+  /** Queue every non-null `propose(input)`, then {@link Workspace.ignite | ignite}. */
   compete(input: T): Broadcast<T> | null;
-  /**
-   * Run one competition cycle: select the highest-salience pending
-   * broadcast, deliver it to all subscribers (except the source),
-   * and clear the queue. Returns the winner, or `null` if nothing
-   * was pending.
-   */
+  /** Deliver the winner, clear the queue, and return the winner; `null` if the queue is empty. */
   ignite(): Broadcast<T> | null;
 }
 
-/** Create an empty {@link Workspace} with no subscribers or pending broadcasts. */
+/** Create an empty {@link Workspace}. */
 export function createWorkspace<T>(): Workspace<T> {
   const subscribers = new Map<string, Specialist<T>>();
   let pending: Broadcast<T>[] = [];

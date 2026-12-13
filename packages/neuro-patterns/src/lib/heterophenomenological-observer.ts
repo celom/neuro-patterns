@@ -1,4 +1,4 @@
-/** A system's claim about its own internal state. Treated as data, not truth. */
+/** A system's claim about its own state. */
 export interface SelfReport<T> {
   content: T;
   source: string;
@@ -6,14 +6,14 @@ export interface SelfReport<T> {
   confidence: number;
 }
 
-/** An externally measurable fact about the system's behavior. */
+/** An externally measured fact about the system's behavior. */
 export interface Observation<T> {
   content: T;
   probe: string;
   timestamp: number;
 }
 
-/** A detected discrepancy between a self-report and an observation. */
+/** A report/observation pair scored above 0. */
 export interface Divergence<T> {
   report: SelfReport<T>;
   observation: Observation<T>;
@@ -21,30 +21,26 @@ export interface Divergence<T> {
   detectedAt: number;
 }
 
-/** Compares a self-report against an observation. Returns magnitude or null if not comparable. */
+/** Scores a report against an observation; `null` when not comparable. The {@link Observer} drops scores ≤ 0. */
 export interface DivergenceStrategy<T> {
   compare(report: SelfReport<T>, observation: Observation<T>): number | null;
 }
 
-/**
- * Generates expected observations from self-reports — models
- * "what WOULD we observe if this report is accurate?"
- *
- * This counterfactual structure provides a second divergence channel
- * that detects not just report-observation gaps but report-implication gaps.
- */
+/** Predicts the observation an accurate report implies. The {@link Observer} uses only its `content`. */
 export interface CounterfactualProbe<T> {
   expectedObservation(report: SelfReport<T>): Observation<T>;
 }
 
-/** A feedback signal emitted when divergences exceed a threshold. */
+/** Feedback for one divergence, sent to one target. */
 export interface ModulationSignal<T> {
   divergence: Divergence<T>;
+  /** Registered target name. */
   target: string;
+  /** `divergence.magnitude` clamped to [-1, 1]. */
   adjustment: number;
 }
 
-/** Downstream handler for modulation signals. */
+/** Receiver registered with {@link Observer.registerModulationTarget}. */
 export interface ModulationCallback<T> {
   onModulation(signal: ModulationSignal<T>): void;
 }
@@ -55,53 +51,41 @@ export interface ObserverConfig<T> {
   strategy: DivergenceStrategy<T>;
   /** Adds a second comparison per pair, using the report's expected observation. */
   counterfactualProbe?: CounterfactualProbe<T>;
-  /** {@link Observer.observe} modulates on magnitudes above this. Default: 0. */
+  /** {@link Observer.observe} signals magnitudes above this. Default 0. */
   modulationThreshold?: number;
-  /**
-   * Maximum retained reports, and maximum retained observations. Collecting
-   * past it evicts the oldest (FIFO). Default: 256.
-   */
+  /** Maximum retained reports, and separately observations; the oldest is evicted past it. Default 256. */
   capacity?: number;
-  /** Source of {@link Divergence.detectedAt}. Default: `Date.now`. */
+  /** Source of {@link Divergence.detectedAt}. Default `Date.now`. */
   clock?: () => number;
 }
 
-/**
- * Collects self-reports and observations, compares them pairwise, and
- * feeds divergences back as modulation signals.
- */
+/** Pairs self-reports with observations and signals their divergences to registered targets. */
 export interface Observer<T> {
   /** Retain a report, evicting the oldest at capacity. */
   collectReport(report: SelfReport<T>): void;
   /** Retain an observation, evicting the oldest at capacity. */
   collectObservation(observation: Observation<T>): void;
-  /**
-   * Divergences across every retained report/observation pair. Emits no
-   * modulation and leaves the pairs {@link Observer.observe} has yet to
-   * compare unchanged.
-   */
+  /** Score every retained pair. Signals nothing and leaves pairs pending for {@link Observer.observe}. */
   detectDivergences(): Divergence<T>[];
-  /** Register a callback for modulation signals; `name` becomes the signal's `target`. */
+  /** `name` becomes the signal's `target`; reusing a name replaces its callback. */
   registerModulationTarget(name: string, callback: ModulationCallback<T>): void;
   /**
-   * Compare each retained pair that no earlier `observe()` compared, and
-   * signal every registered target once per divergence above the
-   * modulation threshold. Returns the divergences of those pairs.
+   * Score each retained pair no earlier `observe` scored, and signal every
+   * target once per divergence above the threshold. Returns all divergences
+   * found, signalled or not.
    */
   observe(): Divergence<T>[];
-  /** Snapshot of retained reports, oldest first. */
+  /** Copy of retained reports, oldest first. */
   reports(): readonly SelfReport<T>[];
-  /** Snapshot of retained observations, oldest first. */
+  /** Copy of retained observations, oldest first. */
   observations(): readonly Observation<T>[];
 }
 
 /**
- * Create an {@link Observer}.
- *
- * A report pairs with an observation while both are retained, whichever
- * arrives first. A divergence has magnitude above 0; one with a
- * counterfactual report carries the source `counterfactual:<source>`.
- * A signal's adjustment is the magnitude clamped to [-1, 1].
+ * Create an {@link Observer}. A report pairs with every observation
+ * retained alongside it, whichever arrived first. Divergences come in
+ * report then observation order, counterfactual ones last, with report
+ * source `counterfactual:<source>`.
  */
 export function createObserver<T>(config: ObserverConfig<T>): Observer<T> {
   const reportLog: SelfReport<T>[] = [];
@@ -111,14 +95,11 @@ export function createObserver<T>(config: ObserverConfig<T>): Observer<T> {
   const capacity = config.capacity ?? 256;
   const clock = config.clock ?? Date.now;
   const probe = config.counterfactualProbe;
-  // Entries at the tail of each log that observe() has yet to pair.
+  // Tail entries of each log that `observe` has not yet paired.
   let newReports = 0;
   let newObservations = 0;
 
-  /**
-   * Compare the pairs whose report index is at least `firstNewReport` or
-   * whose observation index is at least `firstNewObservation`.
-   */
+  /** Score pairs with report index ≥ `firstNewReport` or observation index ≥ `firstNewObservation`. */
   function detect(
     firstNewReport: number,
     firstNewObservation: number
@@ -207,10 +188,7 @@ export function createObserver<T>(config: ObserverConfig<T>): Observer<T> {
   };
 }
 
-/**
- * Numeric divergence: absolute difference, weighted by self-reported
- * confidence. Overconfident wrong reports produce large signals.
- */
+/** `|report - observation| * confidence`; `null` when timestamps differ by more than `timeWindow`. */
 export function confidenceWeightedDivergence(
   timeWindow: number
 ): DivergenceStrategy<number> {
@@ -228,8 +206,8 @@ export function confidenceWeightedDivergence(
 }
 
 /**
- * Numeric divergence with noise filtering: only returns magnitude when
- * the absolute difference exceeds a minimum threshold.
+ * `|report - observation|`, or 0 below `minDivergence`; `null` when
+ * timestamps differ by more than `timeWindow`.
  */
 export function thresholdDivergence(
   timeWindow: number,
@@ -249,7 +227,7 @@ export function thresholdDivergence(
   };
 }
 
-/** Numeric divergence: absolute difference within a time window. */
+/** `|report - observation|`; `null` when timestamps differ by more than `timeWindow`. */
 export function absoluteDivergence(
   timeWindow: number
 ): DivergenceStrategy<number> {

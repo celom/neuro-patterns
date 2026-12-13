@@ -1,82 +1,48 @@
-/** The output of a {@link Demon} together with a confidence score. */
+/** A {@link Demon}'s output and its strength. */
 export interface Bid<O> {
-  /** The demon's proposed output for the given input. */
   output: O;
-  /** Confidence / salience — used by the {@link InhibitionStrategy} to rank bids. */
   strength: number;
 }
 
-/**
- * An independent specialist that evaluates an input and produces a
- * scored {@link Bid}.
- *
- * @typeParam I - Input type the demon consumes.
- * @typeParam O - Output type the demon produces.
- */
+/** Specialist that scores an input as a {@link Bid}. */
 export interface Demon<I, O> {
-  /** Evaluate the input and return a bid with a strength score. */
   evaluate(input: I): Bid<O>;
 }
 
-/**
- * Resolves competition among bids — determines which bids survive
- * and may redistribute their strengths.
- */
+/** Selects the surviving bids; may reassign their strengths. */
 export interface InhibitionStrategy<O> {
   /**
-   * Return the surviving bids. Survivors are identified by reference:
-   * return the objects received. `select` owns them and may assign
-   * their `strength`; the {@link Pandemonium} passes copies of the raw bids.
+   * Return the survivors as the objects received: the {@link Pandemonium}
+   * matches them by reference. Passed copies, so `strength` may be assigned.
    */
   select(bids: Bid<O>[]): Bid<O>[];
 }
 
-/** A softmax {@link InhibitionStrategy} with a runtime-adjustable temperature. */
+/** Softmax {@link InhibitionStrategy} with an adjustable temperature. */
 export interface SoftmaxStrategy<O> extends InhibitionStrategy<O> {
-  /** Current temperature. */
   readonly temperature: number;
-  /**
-   * Set the temperature. Takes effect on the next `select`.
-   * Has the `setTemp` shape of `dopamineToPandemoniumTemperature`.
-   */
+  /** Applies from the next `select`. Fits `dopamineToPandemoniumTemperature`'s `setTemp`. */
   setTemperature: (t: number) => void;
 }
 
-/**
- * Full record of a single competition event.
- * Pure data — the Pandemonium does not consume this trace.
- * Downstream patterns (Observer, Narrative Self, Dial) may.
- */
+/** Record of one competition, for downstream patterns. */
 export interface CompetitionTrace<O> {
-  /** All demon bids before inhibition, in demon order (striatal activation field). */
+  /** Bids before inhibition, in demon order. */
   rawBids: Bid<O>[];
-  /**
-   * Bids that survived the inhibition strategy, with the strengths it
-   * assigned (post-pallidal release).
-   */
+  /** Survivors, with the strengths the strategy assigned. */
   selected: Bid<O>[];
-  /**
-   * The raw bids that did not survive, in demon order. With `selected`
-   * it partitions `rawBids` by demon. Empty for softmax (all survive).
-   */
+  /** Raw bids that did not survive, in demon order. Empty under softmax. */
   suppressed: Bid<O>[];
 }
 
-/**
- * Orchestrates parallel competition: runs every demon, collects their
- * bids, and applies an {@link InhibitionStrategy} to produce the final result.
- */
+/** Runs every demon and resolves their bids with an {@link InhibitionStrategy}. */
 export interface Pandemonium<I, O> {
-  /** Broadcast the input to all demons and return the bids that survive inhibition. */
+  /** Return the surviving bids. */
   compete(input: I): Bid<O>[];
-  /** Run a full competition and return the {@link CompetitionTrace} capturing every intermediate value. */
   competeWithTrace(input: I): CompetitionTrace<O>;
 }
 
-/**
- * Strategy that keeps only the single highest-strength bid.
- * Returns an empty array when given no bids.
- */
+/** Keep the highest-strength bid. */
 export function winnerTakeAll<O>(): InhibitionStrategy<O> {
   return {
     select(bids: Bid<O>[]): Bid<O>[] {
@@ -92,12 +58,7 @@ export function winnerTakeAll<O>(): InhibitionStrategy<O> {
   };
 }
 
-/**
- * Strategy that keeps the top `k` bids sorted by descending strength.
- * If fewer than `k` bids exist, all are returned.
- *
- * @param k - Maximum number of bids to keep.
- */
+/** Keep the `k` strongest bids, strongest first. */
 export function topK<O>(k: number): InhibitionStrategy<O> {
   return {
     select(bids: Bid<O>[]): Bid<O>[] {
@@ -107,12 +68,8 @@ export function topK<O>(k: number): InhibitionStrategy<O> {
 }
 
 /**
- * Strategy that keeps all bids and assigns them, in place, strengths
- * forming a probability distribution via the softmax function.
- *
- * @param temperature - Initial temperature. Controls sharpness: lower
- *   values concentrate probability on the strongest bid; higher values
- *   flatten the distribution.
+ * Keep every bid, setting its strength in place to its softmax probability.
+ * Lower `temperature` concentrates probability on the strongest bid.
  */
 export function softmax<O>(temperature: number): SoftmaxStrategy<O> {
   let current = temperature;
@@ -140,13 +97,7 @@ export function softmax<O>(temperature: number): SoftmaxStrategy<O> {
   };
 }
 
-/**
- * Create a {@link Pandemonium} that runs the given demons in parallel
- * and resolves their bids with the provided strategy.
- *
- * @param demons - The competing specialists.
- * @param strategy - How bids are filtered or redistributed.
- */
+/** Create a {@link Pandemonium} over `demons`, resolved by `strategy`. */
 export function createPandemonium<I, O>(
   demons: Demon<I, O>[],
   strategy: InhibitionStrategy<O>

@@ -28,11 +28,8 @@ import {
   type InhibitionStrategy,
 } from './pandemonium.js';
 
-// ---------------------------------------------------------------------------
-// Test-local helpers
-// ---------------------------------------------------------------------------
 
-/** Create a minimal set of checks that return the input number scaled per dimension. */
+/** Check `i` returns `(input + i * 0.1) * baseValue`, clamped to [0,1]. */
 function createNumericChecks(
   baseValue: number
 ): TransductionCheck<number>[] {
@@ -42,7 +39,6 @@ function createNumericChecks(
   }));
 }
 
-/** Create a minimal transducer config for testing. */
 function minimalConfig(
   baseValue = 0.1
 ): AfferentTransducerConfig<number> {
@@ -53,7 +49,7 @@ function minimalConfig(
   };
 }
 
-/** Simple custom draft strategy that produces exactly N drafts. */
+/** `n` drafts of the unchanged dimensions, salience `arousal * goal-relevance`. */
 function nDraftStrategy(n: number): DraftStrategy {
   return {
     draft(dimensions) {
@@ -69,7 +65,6 @@ function nDraftStrategy(n: number): DraftStrategy {
   };
 }
 
-/** Checks returning a fixed value per dimension. */
 function fixedChecks(
   values: Record<AppraisalDimension, number>
 ): TransductionCheck<number>[] {
@@ -79,7 +74,7 @@ function fixedChecks(
   }));
 }
 
-/** Routes the lowest-latency draft: scores bids on latency, keeps one. */
+/** Keeps the lowest-latency draft. */
 function fastestDraft(): InhibitionStrategy<SignalDraft> {
   return {
     select: (bids) =>
@@ -97,27 +92,18 @@ function driveMagnitude(
 }
 
 describe('Afferent Transducer', () => {
-  // -----------------------------------------------------------------------
-  // 1. Creation & defaults
-  // -----------------------------------------------------------------------
   it('1. creates transducer with config and populates all dimensions', () => {
     const transducer = createAfferentTransducer(minimalConfig(0.5));
     const signals = transducer.transduce(0.8);
 
-    // All 5 dimensions should be represented in demon modifiers
     for (const dim of APPRAISAL_DIMENSIONS) {
       expect(signals.demonModifiers[dim]).toBeDefined();
     }
-    // Should produce drives for the 4 mapped dimensions
     expect(signals.drives.length).toBe(4);
     expect(signals.salience).toBeGreaterThanOrEqual(0);
   });
 
-  // -----------------------------------------------------------------------
-  // 2-3. Individual checks
-  // -----------------------------------------------------------------------
   it('2. checks are isolated — no cross-dimension access', () => {
-    // Each check receives only the raw input, not other checks' outputs
     const callLog: string[] = [];
     const checks: TransductionCheck<number>[] = APPRAISAL_DIMENSIONS.map(
       (dim) => ({
@@ -137,7 +123,6 @@ describe('Afferent Transducer', () => {
 
     transducer.transduce(0.6);
 
-    // All 5 checks were called independently
     expect(callLog).toHaveLength(5);
     expect(new Set(callLog).size).toBe(5);
   });
@@ -168,13 +153,9 @@ describe('Afferent Transducer', () => {
     });
 
     transducer.transduce(42);
-    // Both checks received the same raw input
     expect(receivedArgs).toEqual([42, 42]);
   });
 
-  // -----------------------------------------------------------------------
-  // 4-5. Appraisal profile
-  // -----------------------------------------------------------------------
   it('4. appraisal profile has all 5 dimensions', () => {
     const transducer = createAfferentTransducer(minimalConfig(0.5));
     transducer.transduce(0.8);
@@ -198,8 +179,7 @@ describe('Afferent Transducer', () => {
       { dimension: 'conflict', check: () => 0.0 },
     ];
 
-    // nDraftStrategy passes dimensions through unchanged,
-    // so salience = arousal * goal-relevance = 0.8 * 0.6 = 0.48
+    // nDraftStrategy keeps the dimensions: 0.8 * 0.6 = 0.48
     const transducer = createAfferentTransducer({
       checks,
       draftStrategy: nDraftStrategy(2),
@@ -210,9 +190,6 @@ describe('Afferent Transducer', () => {
     expect(signals.salience).toBeCloseTo(0.48, 5);
   });
 
-  // -----------------------------------------------------------------------
-  // 6-7. Multiple drafts
-  // -----------------------------------------------------------------------
   it('6. dual-route produces exactly 2 drafts', () => {
     const transducer = createAfferentTransducer(minimalConfig(0.5));
     transducer.transduce(0.5);
@@ -233,11 +210,7 @@ describe('Afferent Transducer', () => {
     expect(subcortical.latency).toBeLessThan(cortical.latency);
   });
 
-  // -----------------------------------------------------------------------
-  // 8-9. Interaction rules
-  // -----------------------------------------------------------------------
   it('8. goal-relevance suppresses arousal', () => {
-    // Without interaction rule
     const checksNoRule: TransductionCheck<number>[] = [
       { dimension: 'arousal', check: () => 0.8 },
       { dimension: 'goal-relevance', check: () => 0.9 },
@@ -255,7 +228,6 @@ describe('Afferent Transducer', () => {
     const signalsNoRule = withoutRule.transduce(0);
     const arousalNoRule = signalsNoRule.demonModifiers['arousal'];
 
-    // With interaction rule
     const withRule = createAfferentTransducer({
       checks: checksNoRule,
       draftStrategy: nDraftStrategy(2),
@@ -266,7 +238,7 @@ describe('Afferent Transducer', () => {
     const signalsWithRule = withRule.transduce(0);
     const arousalWithRule = signalsWithRule.demonModifiers['arousal'];
 
-    // High goal-relevance (0.9 > 0.5) should suppress arousal
+    // goal-relevance 0.9 > 0.5
     expect(arousalWithRule).toBeLessThan(arousalNoRule);
   });
 
@@ -298,13 +270,10 @@ describe('Afferent Transducer', () => {
     const signalsWithRule = withRule.transduce(0);
     const arousalWithRule = signalsWithRule.demonModifiers['arousal'];
 
-    // High conflict (0.9 > 0.5) should boost arousal
+    // conflict 0.9 > 0.5
     expect(arousalWithRule).toBeGreaterThan(arousalNoRule);
   });
 
-  // -----------------------------------------------------------------------
-  // 10-11. Appraisal prediction
-  // -----------------------------------------------------------------------
   it('10. appraisal errors detected when expected differs from actual', () => {
     const checks: TransductionCheck<number>[] = [
       { dimension: 'valence', check: () => 0.8 },
@@ -333,7 +302,7 @@ describe('Afferent Transducer', () => {
     });
 
     const signals = transducer.transduce(0);
-    // Valence expected 0.2, actual 0.8 → error magnitude 0.6
+    // |0.8 - 0.2| = 0.6
     expect(signals.appraisalErrors.length).toBeGreaterThan(0);
     const valenceError = signals.appraisalErrors.find(
       (e) => e.dimension === 'valence'
@@ -351,7 +320,6 @@ describe('Afferent Transducer', () => {
       { dimension: 'conflict', check: () => 0.1 },
     ];
 
-    // Without expectation — conflict stays at check value
     const noExpect = createAfferentTransducer({
       checks,
       draftStrategy: nDraftStrategy(2),
@@ -360,7 +328,6 @@ describe('Afferent Transducer', () => {
     const signalsNoExpect = noExpect.transduce(0);
     const conflictNoExpect = signalsNoExpect.demonModifiers['conflict'];
 
-    // With expectation that strongly disagrees on valence
     const withExpect = createAfferentTransducer({
       checks,
       draftStrategy: nDraftStrategy(2),
@@ -381,7 +348,6 @@ describe('Afferent Transducer', () => {
     const signalsWithExpect = withExpect.transduce(0);
     const conflictWithExpect = signalsWithExpect.demonModifiers['conflict'];
 
-    // Error feeds into conflict → higher conflict value
     expect(conflictWithExpect).toBeGreaterThan(conflictNoExpect);
   });
 
@@ -412,9 +378,8 @@ describe('Afferent Transducer', () => {
 
     const signals = transducer.transduce(0);
 
-    // Valence error 0.8 raises conflict 0.1 -> 0.9; the rule then boosts
-    // arousal by (0.9 - 0.5) * 0.3. Without the error the rule would
-    // lower arousal by (0.1 - 0.5) * 0.3.
+    // Valence error 0.8 raises conflict 0.1 → 0.9; arousal
+    // 0.5 + (0.9 - 0.5) * 0.3 = 0.62. Without the error, arousal would fall.
     expect(signals.appraisalErrors).toEqual([
       { dimension: 'valence', expected: 0.1, actual: 0.9, magnitude: 0.8 },
     ]);
@@ -422,13 +387,9 @@ describe('Afferent Transducer', () => {
     expect(signals.demonModifiers['arousal']).toBeCloseTo(0.62, 10);
   });
 
-  // -----------------------------------------------------------------------
-  // Draft resolution by competition
-  // -----------------------------------------------------------------------
   describe('draft resolution', () => {
-    // dualRouteDraftStrategy on these values:
-    //   subcortical: arousal 1.0 (0.8 * 1.3, clamped), goal-relevance 0.3,  salience 0.3
-    //   cortical:    arousal 0.56,                     goal-relevance 0.78, salience 0.4368
+    // subcortical: arousal min(0.8 * 1.3, 1) = 1, goal-relevance 0.3,  salience 0.3
+    // cortical:    arousal 0.56,                   goal-relevance 0.78, salience 0.4368
     const checks = fixedChecks({
       valence: 0.5,
       arousal: 0.8,
@@ -511,8 +472,7 @@ describe('Afferent Transducer', () => {
 
       expect(warm.demonModifiers['arousal']).toBeCloseTo(blendedArousal(1), 10);
       expect(cool.demonModifiers['arousal']).toBeCloseTo(blendedArousal(0.05), 10);
-      // blendedArousal(1) ≈ 0.765, blendedArousal(0.05) ≈ 0.587: cooling
-      // moves arousal toward the cortical draft's 0.56
+      // ≈ 0.765 vs ≈ 0.587: toward the cortical draft's 0.56
       expect(cool.demonModifiers['arousal']).toBeLessThan(
         warm.demonModifiers['arousal']
       );
@@ -530,14 +490,10 @@ describe('Afferent Transducer', () => {
     });
   });
 
-  // -----------------------------------------------------------------------
-  // 12-14. Signal routing
-  // -----------------------------------------------------------------------
   it('12. default router produces drives for 4 mapped dimensions', () => {
     const transducer = createAfferentTransducer(minimalConfig(0.5));
     const signals = transducer.transduce(0.8);
 
-    // 4 drives: valence→DA, arousal→NE, novelty→ACh, goal-relevance→5-HT
     expect(signals.drives).toHaveLength(4);
 
     const channels = signals.drives.map((d) => d.channel);
@@ -563,7 +519,7 @@ describe('Afferent Transducer', () => {
     });
 
     const signals = transducer.transduce(0);
-    // High arousal * high goal-relevance → high salience
+    // 0.9 * 0.8 = 0.72
     expect(signals.salience).toBeGreaterThan(0.5);
   });
 
@@ -576,16 +532,13 @@ describe('Afferent Transducer', () => {
     }
   });
 
-  // -----------------------------------------------------------------------
-  // 15-16. Gain hooks
-  // -----------------------------------------------------------------------
   it('15. Dial→Transducer gain modulates dimension sensitivity', () => {
     const { gainHook, gainFunction } = attentionGainForDimension(
       'arousal',
       'norepinephrine'
     );
 
-    // Simulate Dial applying gain from high NE effective level
+    // gain 0.5 + 0.9 = 1.4
     gainFunction.apply(0.9);
 
     const checks: TransductionCheck<number>[] = [
@@ -596,7 +549,6 @@ describe('Afferent Transducer', () => {
       { dimension: 'conflict', check: () => 0.0 },
     ];
 
-    // Without gain hook
     const noGain = createAfferentTransducer({
       checks,
       draftStrategy: nDraftStrategy(2),
@@ -604,7 +556,6 @@ describe('Afferent Transducer', () => {
     });
     const signalsNoGain = noGain.transduce(0);
 
-    // With gain hook — arousal sensitivity should be amplified
     const withGain = createAfferentTransducer({
       checks,
       draftStrategy: nDraftStrategy(2),
@@ -643,23 +594,16 @@ describe('Afferent Transducer', () => {
       gainHooks: [gainHook],
     });
 
-    // Step 1: Transduce → signals include NE drive
     const signals = transducer.transduce(0);
     const neDrive = signals.drives.find((d) => d.channel === 'norepinephrine');
     expect(neDrive).toBeDefined();
 
-    // Step 2: Feed drive to Dial
     dial.drive(neDrive!);
-    dial.tick(); // This applies gainFunction, which updates gainHook.gain
+    dial.tick(); // gainFunction writes gainHook.gain
 
-    // Step 3: gainHook should have been modified
-    // NE effective level drives the gain
     expect(gainHook.gain).not.toBe(1.0);
   });
 
-  // -----------------------------------------------------------------------
-  // 17-19. Composition bridges
-  // -----------------------------------------------------------------------
   it('17. appraisalAsBroadcast creates valid broadcast', () => {
     const transducer = createAfferentTransducer(minimalConfig(0.5));
     const signals = transducer.transduce(0.8);
@@ -686,7 +630,6 @@ describe('Afferent Transducer', () => {
     expect(bid.output).toBe(20);
     expect(bid.strength).toBeCloseTo(0.4, 5); // 0.8 * 0.5
 
-    // Change modifier
     currentModifiers = { arousal: 1.0 };
     const bid2 = modulated.evaluate(10);
     expect(bid2.strength).toBeCloseTo(0.8, 5); // 0.8 * 1.0
@@ -751,19 +694,13 @@ describe('Afferent Transducer', () => {
 
     const marker = appraisalToSomaticMarker(transducer.transduce(0).profile!);
 
-    // Cortical draft: valence 0.2, arousal 0.8 * 0.7, goal-relevance 0.6 * 1.3
+    // Cortical draft wins: valence 0.2, arousal 0.8 * 0.7, goal-relevance 0.6 * 1.3
     expect(marker.valence).toBeCloseTo(-0.6, 10);
     expect(marker.arousal).toBeCloseTo(0.56, 10);
     expect(marker.goalRelevance).toBeCloseTo(0.78, 10);
   });
 
-  // -----------------------------------------------------------------------
-  // 20-21. Anti-patterns (negative tests)
-  // -----------------------------------------------------------------------
   it('20. singleton draft vs dual-route produces different downstream signals', () => {
-    // The Singleton Interpretation anti-pattern: only one draft means
-    // no downstream competition. Verify that dual-route produces
-    // observably different behavior compared to a single-draft strategy.
     const checks: TransductionCheck<number>[] = [
       { dimension: 'arousal', check: () => 0.8 },
       { dimension: 'valence', check: () => 0.5 },
@@ -802,12 +739,10 @@ describe('Afferent Transducer', () => {
     singleton.transduce(0);
     dualRoute.transduce(0);
 
-    // Singleton produces 1 draft, dual-route produces 2
     expect(singleton.lastDrafts).toHaveLength(1);
     expect(dualRoute.lastDrafts).toHaveLength(2);
 
-    // The dual-route drafts rescale arousal — their blend differs
-    // from the unmodified singleton
+    // Dual-route drafts rescale arousal; the singleton keeps it.
     const singletonArousalDrive = singleton.transduce(0).drives.find(
       (d) => d.channel === 'norepinephrine'
     )!;
@@ -836,18 +771,13 @@ describe('Afferent Transducer', () => {
     const signals1 = transducer.transduce(0);
     const novelty1 = signals1.demonModifiers['novelty'];
 
-    // Change valence
     valenceValue = 0.9;
     const signals2 = transducer.transduce(0);
     const novelty2 = signals2.demonModifiers['novelty'];
 
-    // Novelty should be unchanged (no cross-dimension contamination)
     expect(novelty2).toBe(novelty1);
   });
 
-  // -----------------------------------------------------------------------
-  // 22. Multi-tick stability
-  // -----------------------------------------------------------------------
   it('22. 50-tick stability under varying inputs', () => {
     const transducer = createAfferentTransducer(minimalConfig(0.3));
 
@@ -855,7 +785,6 @@ describe('Afferent Transducer', () => {
       const input = Math.sin(i * 0.2) * 0.5 + 0.5;
       const signals = transducer.transduce(input);
 
-      // All values should remain bounded
       expect(signals.salience).toBeGreaterThanOrEqual(0);
       expect(signals.salience).toBeLessThanOrEqual(1);
       for (const drive of signals.drives) {
@@ -866,9 +795,6 @@ describe('Afferent Transducer', () => {
     }
   });
 
-  // -----------------------------------------------------------------------
-  // 23. Full composition cycle
-  // -----------------------------------------------------------------------
   it('23. Input→Transducer→Dial→downstream modulation', () => {
     let precision = 0;
     const config = createDefaultDialConfig();
@@ -903,18 +829,15 @@ describe('Afferent Transducer', () => {
       gainHooks: [gainHook],
     });
 
-    // Baseline tick
     dial.tick();
     const baselinePrecision = precision;
 
-    // High-arousal input → transducer drives NE
     const signals = transducer.transduce(0.9);
     for (const drive of signals.drives) {
       dial.drive(drive);
     }
     dial.tick();
 
-    // NE should have been boosted, increasing precision
     expect(precision).toBeGreaterThan(baselinePrecision);
   });
 });

@@ -96,13 +96,9 @@ import {
   type TransductionCheck,
 } from './afferent-transducer.js';
 
-// ---------------------------------------------------------------------------
-// Test-local helpers
-// ---------------------------------------------------------------------------
-
 /**
- * Layer that predicts a learned level whatever the context. Each update
- * moves the level by error × rate × precision. `predict(0)` reads the level.
+ * Layer predicting a learned level for any context. Each update adds
+ * error × rate × precision; `predict(0)` reads the level.
  */
 function createLevelPredictor(level: number, rate = 0.1): PredictiveLayer<number> {
   let current = level;
@@ -115,7 +111,7 @@ function createLevelPredictor(level: number, rate = 0.1): PredictiveLayer<number
   };
 }
 
-/** Layer that predicts context + offset: a state → outcome model for simulation. */
+/** Layer predicting context + a learned offset (rate 0.1). */
 function createOffsetPredictor(offset: number): PredictiveLayer<number> {
   let current = offset;
   return {
@@ -127,7 +123,7 @@ function createOffsetPredictor(offset: number): PredictiveLayer<number> {
   };
 }
 
-/** Size of the model update one sweep on `input` causes in a single-layer hierarchy. */
+/** Absolute change in the first layer's `predict(0)` from one sweep on `input`. */
 function sweepUpdate(hierarchy: PredictiveHierarchy<number>, input: number): number {
   const layer = hierarchy.layers[0];
   const before = layer.predict(0);
@@ -135,13 +131,13 @@ function sweepUpdate(hierarchy: PredictiveHierarchy<number>, input: number): num
   return Math.abs(layer.predict(0) - before);
 }
 
-/** Specialist that encodes every GW broadcast into the experience buffer. */
+/** Listener that encodes each received broadcast, salience as arousal. */
 function createBufferEncoderSpecialist<T>(
   buffer: ExperienceBuffer<T>
 ): Specialist<T> {
   return {
     propose(): Broadcast<T> | null {
-      return null; // listener only
+      return null;
     },
     receive(broadcast: Broadcast<T>): void {
       buffer.encode(broadcast.content, broadcast.salience);
@@ -149,7 +145,7 @@ function createBufferEncoderSpecialist<T>(
   };
 }
 
-/** Run the compete → submit → ignite pipeline. */
+/** Submit every surviving bid as source `pandemonium`, then ignite. */
 function competeThenBroadcast(
   workspace: Workspace<number>,
   pandemonium: Pandemonium<number, number>,
@@ -166,8 +162,8 @@ function competeThenBroadcast(
 }
 
 /**
- * Wire Pandemonium → Workspace → Buffer → Consolidation → Predictive Loop.
- * `tick` runs compete → submit → ignite → consolidate.
+ * Pandemonium → Workspace → Buffer → Consolidation → single-layer hierarchy.
+ * `tick` broadcasts the signal, then runs one consolidation cycle.
  */
 function createFullPipeline(opts: {
   level: number;
@@ -203,12 +199,12 @@ function createFullPipeline(opts: {
   };
 }
 
-/** Dial controller with the default dynamics and the given gain functions. */
+/** Dial with the default config and these gains. */
 function createDial(...gains: GainFunction[]): DialController {
   return createDialController({ ...createDefaultDialConfig(), gains });
 }
 
-/** Apply one phasic drive and tick. */
+/** One phasic drive, then a tick. */
 function driveAndTick(
   dial: DialController,
   channel: ModulatorChannel,
@@ -218,7 +214,7 @@ function driveAndTick(
   dial.tick();
 }
 
-/** A hierarchy whose precision the Dial's NE channel sets each tick. */
+/** Single-layer hierarchy whose precision the dial's NE sets each tick, in [0.1, 1]. */
 function createPrecisionModulatedLoop() {
   const hierarchy = createPredictiveHierarchy([createLevelPredictor(0)]);
   const dial = createDial(
@@ -227,7 +223,7 @@ function createPrecisionModulatedLoop() {
   return { hierarchy, dial };
 }
 
-/** Repertoire member with a fixed output and contributed weight. */
+/** Member contributing a fixed output and weight. */
 function member(
   id: string,
   output: number,
@@ -236,7 +232,7 @@ function member(
   return { id, contribute: () => ({ output, weight, memberId: id }) };
 }
 
-/** Hebbian co-activation: 1 when output equals input, falling with distance. */
+/** Co-activation: 1 when output equals input, falling with distance. */
 function closeness(output: number, input: number): number {
   return 1 / (1 + Math.abs(output - input));
 }
@@ -247,7 +243,7 @@ function weightOf(repertoire: Repertoire<number, number>, id: string): number {
   return weight;
 }
 
-/** Generation context with no errors, divergences or episodes. */
+/** Context with no errors, divergences, or episodes. */
 function emptyContext(explorationBreadth = 0.5): GenerationContext<number> {
   return {
     recentErrors: [],
@@ -257,7 +253,7 @@ function emptyContext(explorationBreadth = 0.5): GenerationContext<number> {
   };
 }
 
-/** Deterministic uniform source in [0, 1) (LCG). */
+/** Seeded LCG, uniform in [0, 1). */
 function seededRandom(seed: number): () => number {
   let state = seed;
   return () => {
@@ -268,13 +264,8 @@ function seededRandom(seed: number): () => number {
 
 const last = (contents: number[]): number => contents[contents.length - 1];
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe('Pattern composition', () => {
   it('data flows from competition through broadcast to buffer', () => {
-    // Wire: Pandemonium (two demons) → GW → Buffer
     const pandemonium = createPandemonium<number, number>(
       [
         { evaluate: (input) => ({ output: input, strength: 0.9 }) },
@@ -288,7 +279,6 @@ describe('Pattern composition', () => {
 
     competeThenBroadcast(workspace, pandemonium, 42);
 
-    // The winning bid's output is the trace; its strength is the marker
     const traces = buffer.traces();
     expect(traces.map((t) => t.content)).toEqual([42]);
     expect(traces[0].marker.arousal).toBe(0.9);
@@ -299,7 +289,7 @@ describe('Pattern composition', () => {
     const buffer = createExperienceBuffer<number>(10);
     workspace.subscribe('encoder', createBufferEncoderSpecialist(buffer));
 
-    // Each specialist is salient for its own input range
+    // small wins below 10, large from 10
     const heardBySmall: number[] = [];
     workspace.subscribe('small', {
       propose: (input) => ({
@@ -325,15 +315,13 @@ describe('Pattern composition', () => {
 
     expect(first?.source).toBe('small');
     expect(second?.source).toBe('large');
-    // The encoder holds each winner's content, tagged with its salience
     expect(buffer.traces().map((t) => t.content)).toEqual([6, -30]);
     expect(buffer.traces().map((t) => t.marker.arousal)).toEqual([0.9, 0.8]);
-    // A winner is withheld from its own source
+    // small's own win is withheld from it
     expect(heardBySmall).toEqual([-30]);
   });
 
   it('consolidated replay trains the predictive loop', () => {
-    // Wire: Buffer (pre-loaded) → Consolidation → Predictive Loop
     const layer = createLevelPredictor(0);
     const hierarchy = createPredictiveHierarchy([layer]);
     const buffer = createExperienceBuffer<number>(50);
@@ -352,7 +340,6 @@ describe('Pattern composition', () => {
       consolidation.cycle();
     }
 
-    // The model learned the replayed value without any online input
     expect(layer.predict(0)).toBeCloseTo(10);
   });
 
@@ -367,12 +354,10 @@ describe('Pattern composition', () => {
       pipeline.tick(100);
     }
 
-    // The signal reached the model only through the buffer and replay
     expect(pipeline.layer.predict(0)).toBeCloseTo(100);
   });
 
   it('temporal decoupling: early broadcasts influence later learning', () => {
-    // Same broadcasts, two replay strategies: most-recent vs uniform sampling
     const recentOnly = createFullPipeline({
       level: 0,
       rate: 0.02,
@@ -387,24 +372,20 @@ describe('Pattern composition', () => {
     });
 
     for (const pipeline of [recentOnly, mixed]) {
-      // Phase 1: signals at +50; phase 2: signals at -50
       for (let i = 0; i < 30; i++) pipeline.tick(50);
       for (let i = 0; i < 30; i++) pipeline.tick(-50);
-      // Offline consolidation after the last broadcast
       for (let i = 0; i < 40; i++) pipeline.consolidation.cycle();
     }
 
-    // Recent-only replay forgets phase 1
     expect(recentOnly.layer.predict(0)).toBeCloseTo(-50, 1);
-    // Uniform replay keeps phase 1 in the model: the level sits nearer the
-    // mean of both phases (0) than the recent phase (-50)
+    // Uniform replay keeps the +50 phase: the level sits nearer the mean
+    // of both phases (0) than -50
     const mixedLevel = mixed.layer.predict(0);
     expect(Math.abs(mixedLevel)).toBeLessThan(Math.abs(mixedLevel + 50));
   });
 
   describe('Observer + Pandemonium', () => {
     it('detects when winning bid strength diverges from actual output quality', () => {
-      // An overconfident demon: bids 0.95, output always wrong
       const pandemonium = createPandemonium<number, number>(
         [{ evaluate: () => ({ output: 999, strength: 0.95 }) }],
         winnerTakeAll()
@@ -415,14 +396,13 @@ describe('Pattern composition', () => {
 
       const winner = pandemonium.compete(42)[0];
 
-      // Self-report: the strength the winner claimed
       observer.collectReport({
         content: winner.strength,
         source: 'pandemonium',
         timestamp: 0,
         confidence: winner.strength,
       });
-      // Observation: measured quality (output 999, expected 42 → 0)
+      // Output 999 against expected 42 → quality 0
       observer.collectObservation({
         content: 1 - Math.min(1, Math.abs(winner.output - 42) / 100),
         probe: 'output-quality',
@@ -446,14 +426,13 @@ describe('Pattern composition', () => {
         strategy: absoluteDivergence(10),
       });
 
-      // Self-report: the hierarchy's own error on the training input
+      // The level ≈ 0 for any context: training error ≈ 0, held-out error ≈ 100
       observer.collectReport({
         content: Math.abs(hierarchy.processWithTrace(0).errors[0]),
         source: 'predictive-loop',
         timestamp: 0,
         confidence: 0.9,
       });
-      // Observation: error on a held-out input the model never saw
       observer.collectObservation({
         content: Math.abs(hierarchy.layers[0].predict(100) - 100),
         probe: 'held-out-evaluation',
@@ -470,7 +449,7 @@ describe('Pattern composition', () => {
   describe('Observer + full pipeline with modulation feedback', () => {
     it('Observer-driven precision modulation converges where the unmodulated control oscillates', () => {
       const TICKS = 15;
-      // rate 2 at precision 1: each sweep flips the level's sign, |level| stays 20
+      // Rate 2 at precision 1: each sweep flips the level's sign; |level| stays 20
       const createOscillator = () =>
         createFullPipeline({
           level: 20,
@@ -498,8 +477,7 @@ describe('Pattern composition', () => {
 
       for (let i = 0; i < TICKS; i++) {
         modulated.tick(0);
-        // Report the model's distance from the target; observe() compares
-        // only this tick's pair
+        // observe() compares only this tick's pair
         observer.collectReport({
           content: Math.abs(modulated.layer.predict(0)),
           source: 'predictive-loop',
@@ -514,7 +492,7 @@ describe('Pattern composition', () => {
         observer.observe();
       }
 
-      // Three ticks exceed the threshold (|level| 20, 14, 6.2), then modulation stops
+      // |level| 20, 14, 6.2 exceed the threshold; then modulation stops
       expect(modulated.hierarchy.precision()).toBeCloseTo(0.85 ** 3);
       expect(Math.abs(control.layer.predict(0))).toBeCloseTo(20);
       expect(Math.abs(modulated.layer.predict(0))).toBeLessThan(0.01);
@@ -537,10 +515,9 @@ describe('Pattern composition', () => {
         winnerTakeAll()
       );
 
-      // Untrained: the louder member outbids the accurate one
+      // Untrained: the heavier member wins
       expect(pandemonium.compete(42)[0].output).toBe(70);
 
-      // Hebbian training on input 42 strengthens the co-active member
       for (let i = 0; i < 5; i++) {
         repertoire.crossCheck(42);
       }
@@ -548,7 +525,7 @@ describe('Pattern composition', () => {
         weightOf(repertoire, 'loud')
       );
 
-      // The same demons now bid with trained weights; the winner is broadcast
+      // The demons read the trained weights
       const workspace = createWorkspace<number>();
       const received: number[] = [];
       workspace.subscribe('listener', {
@@ -577,14 +554,12 @@ describe('Pattern composition', () => {
       const observer = createObserver<number>({
         strategy: absoluteDivergence(10),
       });
-      // Self-report: the collapsed repertoire's disagreement
       observer.collectReport({
         content: collapsed.crossCheck(0).disagreement,
         source: 'repertoire',
         timestamp: 0,
         confidence: 0.9,
       });
-      // Observation: the healthy repertoire's disagreement as baseline
       observer.collectObservation({
         content: healthy.crossCheck(0).disagreement,
         probe: 'diversity-baseline',
@@ -599,9 +574,6 @@ describe('Pattern composition', () => {
     });
   });
 
-  // -----------------------------------------------------------------------
-  // Neuromodulatory Dial composition
-  // -----------------------------------------------------------------------
   describe('Neuromodulatory Dial composition', () => {
     it('Dial → Pandemonium: DA lowers softmax temperature, the winning bid takes a larger share', () => {
       const strategy = softmax<string>(1);
@@ -633,7 +605,6 @@ describe('Pattern composition', () => {
       const calm = createPrecisionModulatedLoop();
       const alerted = createPrecisionModulatedLoop();
 
-      // The Observer drives the alerted loop's NE on divergence
       const observer = createObserver<number>({
         strategy: absoluteDivergence(0),
         modulationThreshold: 0.1,
@@ -667,7 +638,7 @@ describe('Pattern composition', () => {
       // NE 0.4 → precision 0.46; NE 0.568 → precision 0.611
       expect(calm.hierarchy.precision()).toBeCloseTo(0.46);
       expect(alerted.hierarchy.precision()).toBeCloseTo(0.611);
-      // Same model, same input: the update scales with precision
+      // Same model and input: the update scales with precision
       const calmUpdate = sweepUpdate(calm.hierarchy, 10);
       const alertedUpdate = sweepUpdate(alerted.hierarchy, 10);
       expect(alertedUpdate / calmUpdate).toBeCloseTo(0.6112 / 0.46);
@@ -701,8 +672,7 @@ describe('Pattern composition', () => {
       // ACh 0.16 → 0.088; ACh 0.84 → 0.422
       expect(lowACh.learningRate).toBeCloseTo(0.088);
       expect(highACh.learningRate).toBeCloseTo(0.422);
-      // The full Hebbian step for the co-active member is +0.25; the
-      // repertoire applies the learning rate's share of it
+      // Full Hebbian step for the co-active member: +0.25, scaled by the learning rate
       expect(lowACh.change).toBeCloseTo(0.25 * lowACh.learningRate, 3);
       expect(highACh.change).toBeCloseTo(0.25 * highACh.learningRate, 3);
     });
@@ -723,10 +693,10 @@ describe('Pattern composition', () => {
         serotoninToTemporalWindow(replay.setTemporalWindow, 2, 20)
       );
 
-      // Low 5-HT (0.06) → window 3.08: only the newest traces
+      // 5-HT 0.06 → window 3.08: the newest traces only
       driveAndTick(dial, 'serotonin', -0.6);
       consolidation.cycle();
-      // High 5-HT (1.0) → window 20: every trace
+      // 5-HT 1.0 → window 20: every trace
       driveAndTick(dial, 'serotonin', 1);
       consolidation.cycle();
 
@@ -761,13 +731,13 @@ describe('Pattern composition', () => {
       buffer.encode(2);
       buffer.encode(3);
 
-      // Low 5-HT (0.15): depth below the gate threshold (0.3), nothing is written
+      // 5-HT 0.15: depth below the gate threshold 0.3, nothing written
       driveAndTick(dial, 'serotonin', -0.5);
       consolidation.cycle();
       expect(saves).toEqual([]);
 
-      // High 5-HT (0.915): the gate opens; reduce receives the depth and the
-      // three traces once, though they were replayed on both cycles
+      // 5-HT 0.915 opens the gate; reduce gets the depth and the three
+      // traces once, though both cycles replayed them
       driveAndTick(dial, 'serotonin', 0.8);
       consolidation.cycle();
       expect(dial.state.serotonin.effective).toBeCloseTo(0.915);
@@ -793,13 +763,11 @@ describe('Pattern composition', () => {
 
       dial.tick();
 
-      // One tick sets all four parameters from the channels' set-points
       expect(strategy.temperature).toBeCloseTo(1.05); // DA 0.5
       expect(hierarchy.precision()).toBeCloseTo(0.46); // NE 0.4
       expect(repertoire.learningRate).toBeCloseTo(0.255); // ACh 0.5
       expect(replay.temporalWindow).toBeCloseTo(64); // 5-HT 0.6
 
-      // A drive on one channel moves only that channel's target
       driveAndTick(dial, 'dopamine', 0.4);
       expect(strategy.temperature).toBeCloseTo(0.442);
       expect(hierarchy.precision()).toBeCloseTo(0.46);
@@ -808,9 +776,6 @@ describe('Pattern composition', () => {
     });
   });
 
-  // -----------------------------------------------------------------------
-  // Narrative Self Aggregator composition
-  // -----------------------------------------------------------------------
   describe('Narrative Self Aggregator composition', () => {
     it('Memory Consolidation → Narrative Self: buffer timestamps set episode boundaries', () => {
       let now = 0;
@@ -834,10 +799,10 @@ describe('Pattern composition', () => {
       });
       const state = self.reconstruct();
 
-      // The gap between t=2 and t=10 splits the traces into two episodes
+      // The gap from t=2 to t=10 exceeds 3: two episodes
       expect(state.trajectory.map((e) => e.id)).toEqual(['ep-0-2', 'ep-10-11']);
       expect(state.trajectory.map((e) => e.content)).toEqual([30, 50]);
-      // Equal arousal: recency alone ranks the later episode higher
+      // Equal arousal; recency decays 0.95 per time unit, 11 − 2 = 9 units
       expect(state.trajectory[0].salience).toBeCloseTo(0.95 ** 9);
       expect(state.trajectory[1].salience).toBe(1);
     });
@@ -849,7 +814,7 @@ describe('Pattern composition', () => {
       now = 20;
       buffer.encode(20, 1);
 
-      // Every episode carries the same tag: the narrative reports coherence 1
+      // Every episode carries the same tag: coherence 1
       const self = createNarrativeSelf<number>({
         traceSource: () => buffer.traces(),
         segmentation: temporalSegmentation(10, last, () => ['routine']),
@@ -865,7 +830,6 @@ describe('Pattern composition', () => {
         strategy: absoluteDivergence(0),
       });
       observer.collectReport(report);
-      // Behaviour is measured as far less consistent
       observer.collectObservation({
         content: 0.2,
         probe: 'behavioral-coherence',
@@ -915,7 +879,6 @@ describe('Pattern composition', () => {
       buffer.encode(20, 1);
       buffer.encode(30, 1);
 
-      // Editorial strategy with a Dial-adjustable salience multiplier
       let salienceMultiplier = 1.0;
       const self = createNarrativeSelf<number>({
         traceSource: () => buffer.traces(),
@@ -942,19 +905,15 @@ describe('Pattern composition', () => {
       driveAndTick(dial, 'dopamine', 0.3);
       const modulated = self.reconstruct();
 
-      // Same traces, same episode; DA 0.74 → multiplier 1.24
+      // DA 0.74 → multiplier 1.24
       expect(modulated.trajectory[0].id).toBe(baseline.trajectory[0].id);
       expect(baseline.totalSalience).toBe(1);
       expect(modulated.totalSalience).toBeCloseTo(1.24);
     });
   });
 
-  // -----------------------------------------------------------------------
-  // Counterfactual Engine composition
-  // -----------------------------------------------------------------------
   describe('Counterfactual Engine composition', () => {
     it('Predictive Loop → Counterfactuals: decoupled simulation preserves model', () => {
-      // Train a layer in a hierarchy, then reuse it as the simulator
       const layer = createOffsetPredictor(5);
       const hierarchy = createPredictiveHierarchy([layer]);
       for (let i = 0; i < 50; i++) {
@@ -979,7 +938,6 @@ describe('Pattern composition', () => {
         outcomes = engine.evaluate(10, emptyContext());
       }
 
-      // The trained model produced the outcomes and is unchanged by them
       expect(outcomes).toHaveLength(5);
       expect(outcomes[0].contrastiveValue).toBeCloseTo(50);
       expect(layer.predict(10)).toBe(before);
@@ -1014,7 +972,7 @@ describe('Pattern composition', () => {
         },
       }).cycle();
 
-      // Contrast 30, 20, 10 → arousal 0.3, 0.2, 0.1
+      // Contrast 30, 20, 10 × 0.01 → arousal 0.3, 0.2, 0.1
       expect(buffer.traces().map((t) => t.marker.arousal)).toEqual([
         expect.closeTo(0.3),
         expect.closeTo(0.2),
@@ -1060,7 +1018,7 @@ describe('Pattern composition', () => {
         narrativeEpisodes: state.trajectory,
       });
 
-      // One branch per episode, ranked by the episode content it adds
+      // One branch per episode, ranked by the content it adds
       expect(outcomes.map((o) => o.scenario.interventions[0].variable)).toEqual(
         ['alt-ep-3-4', 'alt-ep-1-2', 'alt-ep-0-0']
       );
@@ -1094,7 +1052,7 @@ describe('Pattern composition', () => {
         'model-b',
       ]);
 
-      // Budget of one scenario, sized by the divergence it explores
+      // Budget 1: only the largest divergence
       const engine = createCounterfactualEngine({
         simulator: predictiveLayerAsSimulator(createOffsetPredictor(0)),
         generators: [
@@ -1152,9 +1110,6 @@ describe('Pattern composition', () => {
     });
   });
 
-  // -----------------------------------------------------------------------
-  // Intentional Stance Adapter composition
-  // -----------------------------------------------------------------------
   describe('Intentional Stance Adapter composition', () => {
     const accuracy = (predicted: number, actual: number) =>
       1 / (1 + Math.abs(predicted - actual));
@@ -1173,7 +1128,7 @@ describe('Pattern composition', () => {
         strategy: absoluteDivergence(0),
       });
 
-      // Round 0: the prediction (42) is correct; the report matches the expected accuracy
+      // Round 0: predicts 42, the system does 42 → accuracy 1
       adapter.interpret();
       adapter.scorePrediction(42);
       observer.collectReport(stanceAsSelfReport(adapter, () => 0));
@@ -1184,7 +1139,7 @@ describe('Pattern composition', () => {
       });
       expect(observer.observe()).toEqual([]);
 
-      // Round 1: the system does 52; reported accuracy falls to 1/11
+      // Round 1: the system does 52 → accuracy 1/11
       adapter.interpret();
       adapter.scorePrediction(52);
       observer.collectReport(stanceAsSelfReport(adapter, () => 1));
@@ -1201,7 +1156,7 @@ describe('Pattern composition', () => {
     });
 
     it('Intentional Stance + Counterfactual Engine: adapter predicts the next simulated outcome', () => {
-      // Simulated outcomes 45, 35, 25 (offset 5, hypotheticals 40, 30, 20)
+      // Hypotheticals 40, 30, 20 plus offset 5
       const engine = createCounterfactualEngine({
         simulator: predictiveLayerAsSimulator(createOffsetPredictor(5)),
         generators: [
@@ -1219,7 +1174,6 @@ describe('Pattern composition', () => {
       });
       expect(outcomes.map((o) => o.simulatedOutcome)).toEqual([45, 35, 25]);
 
-      // The adapter observes the simulated outcomes as behavior
       let next = 0;
       const tap: BehaviorTap<number> = {
         observe: () => outcomes[next++].simulatedOutcome,
@@ -1237,7 +1191,7 @@ describe('Pattern composition', () => {
       adapter.interpret();
       const result = adapter.interpret();
 
-      // Belief 35, desire continues the −10 trend: predicts the third outcome
+      // Belief 35; desire continues the −10 trend to the third outcome
       expect(result.belief.content).toBe(35);
       expect(result.desire.content).toBe(25);
       expect(result.prediction).toEqual({
@@ -1270,19 +1224,16 @@ describe('Pattern composition', () => {
 
       const result = adapter.interpret();
 
-      // The strength-0.8 demon wins: output 10 × 2
+      // The 0.8 demon wins: 10 × 2
       expect(result.belief.content).toBe(20);
       expect(result.prediction.prediction).toBe(20);
-      // The competition repeats the output: the prediction scores 1
+      // The competition repeats its output → accuracy 1
       expect(adapter.scorePrediction(tap.observe())).toBe(1);
     });
   });
 
-  // -----------------------------------------------------------------------
-  // Afferent Transducer composition
-  // -----------------------------------------------------------------------
   describe('Afferent Transducer composition', () => {
-    /** Checks with fixed dimension values. */
+    /** Constant checks for all five dimensions. */
     function transducerChecks(
       arousal: number,
       valence: number
@@ -1296,7 +1247,7 @@ describe('Pattern composition', () => {
       ];
     }
 
-    /** Transducer whose input is the arousal level. */
+    /** Transducer that reads its input as arousal. */
     function createArousalTransducer() {
       return createAfferentTransducer<number>({
         checks: [
@@ -1329,7 +1280,7 @@ describe('Pattern composition', () => {
       const calm = appraiseThenSweep(0.05);
       const aroused = appraiseThenSweep(0.95);
 
-      // Precision at the NE set-point is 0.46
+      // Precision at the NE set-point: 0.46
       expect(calm.precision).toBeLessThan(0.46);
       expect(aroused.precision).toBeGreaterThan(0.46);
       expect(aroused.update / calm.update).toBeCloseTo(
@@ -1373,10 +1324,10 @@ describe('Pattern composition', () => {
       };
       const pandemonium = createPandemonium([alarm, routine], winnerTakeAll());
 
-      // High arousal: the alarm demon keeps most of its strength
+      // High arousal: the alarm bid keeps most of its 0.9
       expect(pandemonium.compete(0)[0].output).toBe('alarm');
 
-      // Low arousal scales the alarm bid below the routine bid
+      // Low arousal scales the alarm bid below 0.5
       signals = transducer.transduce(0.1);
       expect(pandemonium.compete(0)[0].output).toBe('routine');
     });
@@ -1394,19 +1345,17 @@ describe('Pattern composition', () => {
         gainHooks: [gainHook],
       });
 
-      // NE at its set-point (0.4) → gain 0.9
+      // NE set-point 0.4 → gain 0.9
       dial.tick();
       expect(gainHook.gain).toBeCloseTo(0.9);
       const first = transducer.transduce(0);
 
-      // Bottom-up: the appraisal's drives raise NE; top-down: NE raises the gain
       for (const drive of first.drives) {
         dial.drive(drive);
       }
       dial.tick();
       expect(gainHook.gain).toBeGreaterThan(0.9);
 
-      // Same input, higher appraised arousal
       const second = transducer.transduce(0);
       expect(second.demonModifiers['arousal']).toBeGreaterThan(
         first.demonModifiers['arousal']
@@ -1425,14 +1374,13 @@ describe('Pattern composition', () => {
       const observer = createObserver<number>({
         strategy: absoluteDivergence(0),
       });
-      // Self-report: mean draft salience (0.3 subcortical, 0.4368 cortical)
+      // Report: mean of draft saliences 0.3 (subcortical) and 0.4368 (cortical)
       observer.collectReport({
         content: report.confidence,
         source: report.source,
         timestamp: report.timestamp,
         confidence: report.confidence,
       });
-      // Observation: measured behavioral reactivity
       observer.collectObservation({
         content: 0.1,
         probe: 'behavioral-reactivity',
@@ -1463,13 +1411,12 @@ describe('Pattern composition', () => {
       encode('loss', 0.1);
       encode('gain', 0.9);
 
-      // Equal arousal; valence tells the traces apart
+      // Valence [0, 1] maps to [-1, 1]
       const [loss, gain] = buffer.traces();
       expect(loss.marker.arousal).toBe(gain.marker.arousal);
       expect(loss.marker.valence).toBeCloseTo(-0.8);
       expect(gain.marker.valence).toBeCloseTo(0.8);
 
-      // A valence-aware target consolidates them differently
       const avoid: string[] = [];
       const approach: string[] = [];
       const target: ConsolidationTarget<string> = {

@@ -66,12 +66,10 @@ describe('PredictiveHierarchy', () => {
   it('should adapt to a changing input signal', () => {
     const hierarchy = createPredictiveHierarchy([createNumericLayer(50)]);
 
-    // Train on one signal
     for (let i = 0; i < 50; i++) {
       hierarchy.process(100);
     }
 
-    // Switch signal — first response should be worse than after re-training
     const firstAfterSwitch = hierarchy.process(-100);
     const firstError = Math.abs(firstAfterSwitch - (-100));
 
@@ -199,7 +197,7 @@ describe('precision', () => {
     const b = createPredictiveHierarchy([precise]);
     b.setPrecision(3);
 
-    // Same error (-10) in both; the update is 0.1 * error * precision.
+    // Error -10 in both; bias += 0.1 * error * precision: 10 - 1, 10 - 3.
     const traceA = a.processWithTrace(0);
     const traceB = b.processWithTrace(0);
 
@@ -257,8 +255,7 @@ describe('processWithTrace', () => {
   });
 
   it('errors reflect prediction-actual mismatch', () => {
-    // Single layer with bias=10: predicts input+10
-    // Input=0 → prediction=10, actual=0, error=0-10=-10
+    // Prediction 0 + 10 = 10; error 0 - 10 = -10.
     const h = createPredictiveHierarchy([createNumericLayer(10)]);
     const trace = h.processWithTrace(0);
 
@@ -346,7 +343,6 @@ describe('settle', () => {
       lastOutput = b.process(10);
     }
 
-    // After same number of iterations, last outputs should match
     expect(settleResult.output).toBe(lastOutput);
   });
 
@@ -389,7 +385,7 @@ describe('settle', () => {
       expect(trace.actuals).toHaveLength(2);
       expect(trace.predictions).toHaveLength(2);
       expect(trace.errors).toHaveLength(2);
-      expect(trace.actuals[0]).toBe(0); // raw input preserved
+      expect(trace.actuals[0]).toBe(0);
     }
   });
 });
@@ -424,7 +420,7 @@ describe('PredictiveLayer.state', () => {
     const layer = createStatefulLayer(10);
     const h = createPredictiveHierarchy([layer]);
 
-    // Settle toward input=0 — bias should approach 0
+    // Input 0 pulls the bias toward 0.
     h.settle(0, { maxIterations: 50 });
 
     expect(Math.abs(layer.state!())).toBeLessThan(1);
