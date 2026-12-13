@@ -52,6 +52,7 @@ export function createCognitiveLoop<T>(
   topology: CognitiveTopology<T>,
 ): CognitiveLoop<T> {
   let tickCount = 0;
+  let previousDivergences: number[] = [];
   const bus = createSignalBus<T>();
 
   function tick(): TickTrace<T> {
@@ -169,22 +170,18 @@ export function createCognitiveLoop<T>(
     // 7. DELIBERATE — counterfactuals + intentional stance + repertoire
     // -----------------------------------------------------------------------
 
-    // Assemble generation context from available data
-    const recentErrors: number[] = predictionErrors
-      ? predictionErrors.map(() => appraisal.salience)
-      : [];
-    const narrativeEpisodes = narrativeSelf.currentState?.trajectory ?? [];
-    const explorationBreadth = dial.state['dopamine']?.effective ?? 0.5;
-
     const generationContext: GenerationContext<T> = {
-      recentErrors,
-      recentDivergences: [],
-      narrativeEpisodes,
-      explorationBreadth,
+      recentErrors: trace.errors.map((error) => adapter.magnitude(error)),
+      recentDivergences: previousDivergences,
+      narrativeEpisodes: narrativeSelf.currentState?.trajectory ?? [],
+      explorationBreadth: dial.state['dopamine']?.effective ?? 0.5,
     };
 
     const counterfactuals: CounterfactualOutcome<T>[] =
-      counterfactualEngine.evaluate(percept, generationContext);
+      counterfactualEngine.evaluate(
+        topology.selectActualState(trace, percept),
+        generationContext,
+      );
 
     // Intentional stance — model other agents
     intentionalStance.interpret();
@@ -193,9 +190,8 @@ export function createCognitiveLoop<T>(
     // 8. OBSERVE — metacognitive self-monitoring
     // -----------------------------------------------------------------------
     const divergences: Divergence<T>[] = observer.observe();
-
-    // Feed divergences back into generation context for next tick
-    // (divergences inform counterfactual generation on subsequent ticks)
+    // Observation follows deliberation, so divergences reach the next tick's generation context.
+    previousDivergences = divergences.map((d) => d.magnitude);
 
     // -----------------------------------------------------------------------
     // 9. NARRATE — reconstruct self-model

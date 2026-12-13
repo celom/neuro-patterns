@@ -1,6 +1,9 @@
 import type {
   AfferentTransducer,
   AppraisalSignals,
+  CounterfactualEngine,
+  Divergence,
+  GenerationContext,
   Pandemonium,
   PredictiveLayer,
 } from '@celom/neuro-patterns';
@@ -15,6 +18,7 @@ import {
   winnerTakeAll,
 } from '@celom/neuro-patterns';
 import { createCognitiveLoop } from './cognitive-loop.js';
+import { noopObserver } from './defaults.js';
 import type { DomainAdapter } from './domain-adapter.js';
 import { createTopology } from './topology.js';
 
@@ -59,6 +63,7 @@ function countingAdapter(): DomainAdapter<number> & {
     act(action: number): void {
       outputs.push(action);
     },
+    magnitude: Math.abs,
   };
 }
 
@@ -70,6 +75,7 @@ function fixedAdapter(
     outputs,
     perceive: () => value,
     act: (action: number) => outputs.push(action),
+    magnitude: Math.abs,
   };
 }
 
@@ -461,5 +467,80 @@ describe('multi-pattern composition', () => {
 
     // Buffer accumulated across all ticks
     expect(buffer.size).toBe(3);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Counterfactual wiring
+// ---------------------------------------------------------------------------
+
+describe('counterfactual wiring', () => {
+  /** Engine that records what each `evaluate` receives. */
+  function recordingEngine(): CounterfactualEngine<number> & {
+    calls: { actual: number; context: GenerationContext<number> }[];
+  } {
+    const calls: { actual: number; context: GenerationContext<number> }[] = [];
+    return {
+      calls,
+      evaluate(actual, context) {
+        calls.push({ actual, context });
+        return [];
+      },
+    };
+  }
+
+  /** Two layers at states 4 and 1 on input 5: errors (1, 3). */
+  const twoLayers = () => createPredictiveHierarchy([numericLayer(4), numericLayer(1)]);
+
+  it('ranks prediction errors by the adapter magnitude', () => {
+    const engine = recordingEngine();
+    const adapter = { ...fixedAdapter(5), magnitude: (v: number) => 10 * Math.abs(v) };
+    const trace = createCognitiveLoop(
+      createTopology(adapter).withPrediction(twoLayers()).withCounterfactuals(engine).build(),
+    ).tick();
+
+    expect(trace.predictionErrors).toEqual([1, 3]);
+    expect(engine.calls[0].context.recentErrors).toEqual([10, 30]);
+  });
+
+  it("evaluates the bottom layer's state after the sweep by default", () => {
+    const engine = recordingEngine();
+    createCognitiveLoop(
+      createTopology(fixedAdapter(5)).withPrediction(twoLayers()).withCounterfactuals(engine).build(),
+    ).tick();
+
+    // 4 + 0.1 × error 1
+    expect(engine.calls[0].actual).toBeCloseTo(4.1, 12);
+  });
+
+  it('evaluates the percept when the hierarchy has no layers', () => {
+    const engine = recordingEngine();
+    createCognitiveLoop(createTopology(fixedAdapter(5)).withCounterfactuals(engine).build()).tick();
+
+    expect(engine.calls[0].actual).toBe(5);
+  });
+
+  it('evaluates the state a custom selector picks from the sweep and percept', () => {
+    const engine = recordingEngine();
+    createCognitiveLoop(
+      createTopology(fixedAdapter(5))
+        .withPrediction(twoLayers())
+        .withCounterfactuals(engine, (cycle, percept) => cycle.states[1] + percept)
+        .build(),
+    ).tick();
+
+    // layer 2: 1 + 0.1 × error 3
+    expect(engine.calls[0].actual).toBeCloseTo(6.3, 12);
+  });
+
+  it("passes each tick's divergence magnitudes to the next tick", () => {
+    const engine = recordingEngine();
+    const divergence = (magnitude: number) => ({ magnitude }) as Divergence<number>;
+    const observer = { ...noopObserver<number>(), observe: () => [divergence(0.4), divergence(0.7)] };
+    createCognitiveLoop(
+      createTopology(fixedAdapter(5)).withObserver(observer).withCounterfactuals(engine).build(),
+    ).run(2);
+
+    expect(engine.calls.map((c) => c.context.recentDivergences)).toEqual([[], [0.4, 0.7]]);
   });
 });

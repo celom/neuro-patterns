@@ -177,6 +177,7 @@ function wrapAdapter<T>(
       act(action: T): void {
         inner.act(action);
       },
+      magnitude: (value) => inner.magnitude(value),
     };
   }
   return config.adapter();

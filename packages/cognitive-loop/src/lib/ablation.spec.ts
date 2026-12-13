@@ -46,6 +46,7 @@ function countingAdapter(): DomainAdapter<number> & { outputs: number[] } {
     outputs,
     perceive: () => ++counter,
     act: (action: number) => outputs.push(action),
+    magnitude: Math.abs,
   };
 }
 

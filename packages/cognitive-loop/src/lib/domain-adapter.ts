@@ -17,4 +17,9 @@ export interface DomainAdapter<T> {
   perceive(): T;
   /** Write to the environment. Called at the end of each tick. */
   act(action: T): void;
+  /**
+   * Size of a value, ≥ 0. The loop ranks prediction errors by it for
+   * error-driven counterfactual generation.
+   */
+  magnitude(value: T): number;
 }

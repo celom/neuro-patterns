@@ -6,6 +6,7 @@ import type {
   AfferentTransducer,
   ConsolidationLoop,
   CounterfactualEngine,
+  CycleTrace,
   DialController,
   IntentionalStanceAdapter,
   NarrativeSelf,
@@ -16,6 +17,7 @@ import type {
   Workspace,
 } from '@celom/neuro-patterns';
 import {
+  bottomLayerState,
   noopConsolidationLoop,
   noopCounterfactualEngine,
   noopDialController,
@@ -50,6 +52,11 @@ export interface CognitiveTopology<T> {
   narrativeSelf: NarrativeSelf<T>;
   consolidationLoop: ConsolidationLoop<T>;
   counterfactualEngine: CounterfactualEngine<T>;
+  /**
+   * Picks the actual state the engine evaluates from the tick's sweep and
+   * percept. Must match the engine's simulator input.
+   */
+  selectActualState: (trace: CycleTrace<T>, percept: T) => T;
   intentionalStance: IntentionalStanceAdapter<T>;
   repertoire: Repertoire<T, T>;
 
@@ -72,7 +79,11 @@ export interface TopologyBuilder<T> {
   withObserver(o: Observer<T>): TopologyBuilder<T>;
   withNarrative(n: NarrativeSelf<T>): TopologyBuilder<T>;
   withConsolidation(c: ConsolidationLoop<T>): TopologyBuilder<T>;
-  withCounterfactuals(e: CounterfactualEngine<T>): TopologyBuilder<T>;
+  /** `selectActualState` defaults to {@link bottomLayerState}. */
+  withCounterfactuals(
+    e: CounterfactualEngine<T>,
+    selectActualState?: (trace: CycleTrace<T>, percept: T) => T,
+  ): TopologyBuilder<T>;
   withIntentionalStance(a: IntentionalStanceAdapter<T>): TopologyBuilder<T>;
   withRepertoire(r: Repertoire<T, T>): TopologyBuilder<T>;
   withOnTick(cb: (trace: TickTrace<T>) => void): TopologyBuilder<T>;
@@ -107,6 +118,7 @@ export function createTopology<T>(
     narrativeSelf: noopNarrativeSelf<T>(),
     consolidationLoop: noopConsolidationLoop<T>(),
     counterfactualEngine: noopCounterfactualEngine<T>(),
+    selectActualState: bottomLayerState,
     intentionalStance: noopIntentionalStance<T>(),
     repertoire: noopRepertoire<T>(),
   };
@@ -144,8 +156,9 @@ export function createTopology<T>(
       topology.consolidationLoop = c;
       return builder;
     },
-    withCounterfactuals(e) {
+    withCounterfactuals(e, selectActualState = bottomLayerState) {
       topology.counterfactualEngine = e;
+      topology.selectActualState = selectActualState;
       return builder;
     },
     withIntentionalStance(a) {

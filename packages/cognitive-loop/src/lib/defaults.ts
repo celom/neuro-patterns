@@ -16,6 +16,7 @@ import type {
   CounterfactualEngine,
   CounterfactualOutcome,
   CrossCheckResult,
+  CycleTrace,
   DialController,
   ExperienceBuffer,
   IntentionalStanceAdapter,
@@ -238,6 +239,15 @@ export function noopCounterfactualEngine<T>(): CounterfactualEngine<T> {
       return [];
     },
   };
+}
+
+/**
+ * Default `CognitiveTopology.selectActualState`: the bottom layer's
+ * state after the sweep, or the percept when the hierarchy has no layers.
+ * Fits a simulator built with `predictiveLayerAsSimulator(layers[0])`.
+ */
+export function bottomLayerState<T>(trace: CycleTrace<T>, percept: T): T {
+  return trace.states.length > 0 ? trace.states[0] : percept;
 }
 
 export function noopIntentionalStance<T>(): IntentionalStanceAdapter<T> {

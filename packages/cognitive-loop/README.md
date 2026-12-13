@@ -34,6 +34,7 @@ import {
 const adapter = {
   perceive: () => readSensorData(),
   act: (action) => executeAction(action),
+  magnitude: (value) => Math.abs(value),
 };
 
 // 2. Wire patterns into a topology
@@ -65,7 +66,7 @@ Each of the 11 stages maps to one or more neuro-patterns:
 | **Modulate** | Neuromodulatory Dial | Apply drives from appraisal, adjust gain functions across all patterns |
 | **Compete** | Pandemonium Engine | Run competing interpretations, select winners via inhibition |
 | **Broadcast** | Global Workspace | Highest-salience signal wins workspace access, disseminated to all subscribers |
-| **Deliberate** | Counterfactual Engine, Intentional Stance, Adaptive Repertoire | Explore "what if?", model other agents' beliefs/desires, select from learned strategies |
+| **Deliberate** | Counterfactual Engine, Intentional Stance, Adaptive Repertoire | Explore "what if?" from the actual state `select` picks (default: the bottom layer's state), model other agents' beliefs/desires, select from learned strategies |
 | **Observe** | Heterophenomenological Observer | Detect divergences between self-reports and observations |
 | **Narrate** | Narrative Self Aggregator | Reconstruct a coherent self-model from episodic traces |
 | **Act** | Domain Adapter | Enact the selected action into the environment |
@@ -94,7 +95,7 @@ createTopology(adapter)
   .withObserver(observer)             // Heterophenomenological Observer
   .withNarrative(narrativeSelf)       // Narrative Self Aggregator
   .withConsolidation(consolidation)   // Memory Consolidation Loop
-  .withCounterfactuals(engine)        // Counterfactual Engine
+  .withCounterfactuals(engine, select) // Counterfactual Engine; `select` picks the actual state
   .withIntentionalStance(stance)      // Intentional Stance Adapter
   .withRepertoire(repertoire)         // Adaptive Repertoire
   .withOnTick(trace => log(trace))    // tick callback
@@ -129,7 +130,7 @@ Traces are pure data — serializable, replayable, diffable. The Heterophenomeno
 
 ### Signal bus
 
-The `SignalBus<T>` carries typed messages between stages within a single tick. It is **not** a persistent event bus — signals are cleared at tick boundaries. Cross-tick persistence is handled by Memory Consolidation.
+The `SignalBus<T>` carries typed messages between stages within a single tick. It is **not** a persistent event bus — signals are cleared at tick boundaries. Cross-tick persistence is handled by Memory Consolidation, except observer divergences: the loop passes each tick's divergence magnitudes to the next tick's counterfactual generation.
 
 ```typescript
 const bus = createSignalBus<number>();
@@ -144,8 +145,9 @@ The only integration point for domain-specific code:
 
 ```typescript
 interface DomainAdapter<T> {
-  perceive(): T;      // read from the world
-  act(action: T): void; // write to the world
+  perceive(): T;             // read from the world
+  act(action: T): void;      // write to the world
+  magnitude(value: T): number; // size of a value; ranks prediction errors for counterfactuals
 }
 ```
 
@@ -156,18 +158,21 @@ Examples:
 const trader = {
   perceive: () => oandaFeed.latestTick(),
   act: (order) => broker.submit(order),
+  magnitude: (tick) => Math.abs(tick.price),
 };
 
 // Incident responder
 const responder = {
   perceive: () => pagerduty.getLatestAlert(),
   act: (action) => slack.postMessage(action),
+  magnitude: (alert) => alert.severity,
 };
 
 // Game AI
 const npc = {
   perceive: () => gameWorld.getState(),
   act: (move) => gameWorld.executeMove(move),
+  magnitude: (state) => state.distanceToGoal,
 };
 ```
 
