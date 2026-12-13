@@ -80,9 +80,10 @@ export function noopPredictiveHierarchy<T>(): PredictiveHierarchy<T> {
     },
     processWithTrace(input: T) {
       return {
-        actuals: [input],
-        predictions: [input],
+        signals: [],
+        predictions: [],
         errors: [],
+        states: [],
         output: input,
       };
     },
@@ -90,9 +91,10 @@ export function noopPredictiveHierarchy<T>(): PredictiveHierarchy<T> {
       return {
         iterations: [
           {
-            actuals: [input],
-            predictions: [input],
+            signals: [],
+            predictions: [],
             errors: [],
+            states: [],
             output: input,
           },
         ],

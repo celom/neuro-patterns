@@ -36,19 +36,20 @@ function makeEpisode(id: string, content: number, startTime: number, endTime: nu
   return { id, content, startTime, endTime, salience: 1, sources: [startTime], tags: [] };
 }
 
-/** `predict` adds a bias; `update` moves the bias by 0.1 × error. */
+/** State held at 0; `predict` adds a bias; `update` moves the bias by 0.1 × error. */
 function createNumericPredictor(bias: number): PredictiveLayer<number> {
   let currentBias = bias;
   return {
-    predict(context: number): number {
-      return context + currentBias;
+    predict(state: number): number {
+      return state + currentBias;
     },
-    computeError(prediction: number, actual: number): number {
-      return actual - prediction;
+    computeError(prediction: number, signal: number): number {
+      return signal - prediction;
     },
     update(error: number): void {
       currentBias += error * 0.1;
     },
+    state: () => 0,
   };
 }
 
@@ -375,7 +376,7 @@ describe('Counterfactual Engine', () => {
     for (let i = 0; i < 50; i++) {
       const pred = layer.predict(10);
       const err = layer.computeError(pred, 10);
-      layer.update(err);
+      layer.update(err, undefined, 1);
     }
 
     const sim = predictiveLayerAsSimulator(layer);

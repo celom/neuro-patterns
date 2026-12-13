@@ -39,15 +39,16 @@ import {
   type PredictiveLayer,
 } from '@celom/neuro-patterns';
 
-// A layer that learns the level of its input
+// A layer whose state is its estimate of the input level
 function levelLayer(rate: number): PredictiveLayer<number> {
   let level = 0;
   return {
-    predict: () => level,
-    computeError: (prediction, actual) => actual - prediction,
-    update(error, precision = 1) {
-      level += error * rate * precision;
+    predict: (state) => state,
+    computeError: (prediction, signal) => signal - prediction,
+    update(errorBelow, _errorAbove, precision) {
+      level += errorBelow * rate * precision;
     },
+    state: () => level,
   };
 }
 

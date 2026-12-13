@@ -57,19 +57,20 @@ function runCycles(
   }
 }
 
-/** Predicts `context + bias`; `update` adds 0.1 × error to the bias. */
+/** State held at 0; predicts `state + bias`; `update` adds 0.1 × error to the bias. */
 function createNumericPredictor(bias: number): PredictiveLayer<number> {
   let currentBias = bias;
   return {
-    predict(context: number): number {
-      return context + currentBias;
+    predict(state: number): number {
+      return state + currentBias;
     },
-    computeError(prediction: number, actual: number): number {
-      return actual - prediction;
+    computeError(prediction: number, signal: number): number {
+      return signal - prediction;
     },
     update(error: number): void {
       currentBias += error * 0.1;
     },
+    state: () => 0,
   };
 }
 

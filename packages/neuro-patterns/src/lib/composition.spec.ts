@@ -97,29 +97,31 @@ import {
 } from './afferent-transducer.js';
 
 /**
- * Layer predicting a learned level for any context. Each update adds
+ * Layer predicting a learned level for any state. Each update adds
  * error × rate × precision; `predict(0)` reads the level.
  */
 function createLevelPredictor(level: number, rate = 0.1): PredictiveLayer<number> {
   let current = level;
   return {
     predict: () => current,
-    computeError: (prediction, actual) => actual - prediction,
-    update(error, precision = 1) {
+    computeError: (prediction, signal) => signal - prediction,
+    update(error, _above, precision) {
       current += error * rate * precision;
     },
+    state: () => 0,
   };
 }
 
-/** Layer predicting context + a learned offset (rate 0.1). */
+/** State held at 0; predicts state + a learned offset (rate 0.1). */
 function createOffsetPredictor(offset: number): PredictiveLayer<number> {
   let current = offset;
   return {
-    predict: (context) => context + current,
-    computeError: (prediction, actual) => actual - prediction,
-    update(error, precision = 1) {
+    predict: (state) => state + current,
+    computeError: (prediction, signal) => signal - prediction,
+    update(error, _above, precision) {
       current += error * 0.1 * precision;
     },
+    state: () => 0,
   };
 }
 

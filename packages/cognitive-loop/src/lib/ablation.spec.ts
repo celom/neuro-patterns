@@ -26,15 +26,16 @@ import type { DomainAdapter } from './domain-adapter.js';
 // Helpers (same as cognitive-loop.spec.ts)
 // ---------------------------------------------------------------------------
 
-function numericLayer(multiplier: number): PredictiveLayer<number> {
-  let model = multiplier;
+/** Predicts its state, which starts at `initial`; `update` adds 0.1 × error. */
+function numericLayer(initial: number): PredictiveLayer<number> {
+  let state = initial;
   return {
-    predict: (ctx: number) => ctx * model,
-    computeError: (pred: number, actual: number) => actual - pred,
-    update: (err: number) => {
-      model += err * 0.1;
+    predict: (s: number) => s,
+    computeError: (prediction: number, signal: number) => signal - prediction,
+    update: (error: number) => {
+      state += error * 0.1;
     },
-    state: () => model,
+    state: () => state,
   };
 }
 

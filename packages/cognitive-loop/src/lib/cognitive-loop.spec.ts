@@ -22,20 +22,21 @@ import { createTopology } from './topology.js';
 // Helpers
 // ---------------------------------------------------------------------------
 
-function numericLayer(multiplier: number): PredictiveLayer<number> {
-  let model = multiplier;
+/** Predicts its state, which starts at `initial`; `update` adds 0.1 × error. */
+function numericLayer(initial: number): PredictiveLayer<number> {
+  let state = initial;
   return {
-    predict(context: number): number {
-      return context * model;
+    predict(s: number): number {
+      return s;
     },
-    computeError(prediction: number, actual: number): number {
-      return actual - prediction;
+    computeError(prediction: number, signal: number): number {
+      return signal - prediction;
     },
     update(error: number): void {
-      model += error * 0.1;
+      state += error * 0.1;
     },
     state(): number {
-      return model;
+      return state;
     },
   };
 }
@@ -158,7 +159,7 @@ describe('action selection priority chain', () => {
 
   it('action falls back to prediction when no competition bids', () => {
     const adapter = fixedAdapter(5);
-    // Prediction: layer with multiplier 3 predicts 5*3=15
+    // Prediction: layer at state 3 predicts 3, then moves toward 5
     const hierarchy = createPredictiveHierarchy([numericLayer(3.0)]);
 
     const loop = createCognitiveLoop(

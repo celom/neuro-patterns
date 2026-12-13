@@ -1,22 +1,22 @@
-/** One level of a {@link PredictiveHierarchy}. */
+/**
+ * One level of a {@link PredictiveHierarchy}. Holds a state, the signal of
+ * its level, and predicts the signal of the level below: the hierarchy input
+ * for the bottom layer, the state of the layer below otherwise.
+ */
 export interface PredictiveLayer<T> {
+  /** Prediction of the level-below signal from `state`. Pure. */
+  predict(state: T): T;
+  /** Mismatch between `prediction` and the level-below `signal`. */
+  computeError(prediction: T, signal: T): T;
   /**
-   * Predict from `context`: the prediction of the layer above, or the
-   * hierarchy input for the top layer.
+   * Revise the state. `errorBelow` is the error on this layer's prediction;
+   * `errorAbove` the error on the prediction the layer above made of this
+   * layer's state, absent for the top layer. The layer weights both by
+   * `precision`.
    */
-  predict(context: T): T;
-  /**
-   * Return the mismatch. `actual` is the error of the layer below, or the
-   * hierarchy input for the bottom layer.
-   */
-  computeError(prediction: T, actual: T): T;
-  /**
-   * Adjust the layer's model. The hierarchy passes its current
-   * {@link PredictiveHierarchy.precision} as `precision`.
-   */
-  update(error: T, precision?: number): void;
-  /** Current internal state, for introspection. */
-  state?(): T;
+  update(errorBelow: T, errorAbove: T | undefined, precision: number): void;
+  /** Current state. */
+  state(): T;
 }
 
 /** Stop conditions for {@link PredictiveHierarchy.settle}; whichever comes first. */
@@ -30,44 +30,36 @@ export interface SettleOptions<T> {
   hasConverged?: (errors: T[], iteration: number) => boolean;
 }
 
-/**
- * Stack of {@link PredictiveLayer}s: predictions flow top-down, errors
- * bottom-up.
- */
+/** Stack of {@link PredictiveLayer}s: predictions flow top-down, errors bottom-up. */
 export interface PredictiveHierarchy<T> {
   /** Bottom (closest to input) to top. */
   layers: PredictiveLayer<T>[];
-  /**
-   * Run one sweep and return {@link CycleTrace.output}. Same as
-   * `settle(input, { maxIterations: 1 }).output`.
-   */
+  /** Run one sweep and return {@link CycleTrace.output}. */
   process(input: T): T;
   /** Run one sweep and return its {@link CycleTrace}. */
   processWithTrace(input: T): CycleTrace<T>;
-  /** Run sweeps until {@link SettleOptions} stops them. */
+  /** Run sweeps on a fixed input until {@link SettleOptions} stops them. */
   settle(input: T, options: SettleOptions<T>): SettlingTrace<T>;
   /**
-   * Set the weight on prediction errors passed to every
-   * {@link PredictiveLayer.update}. Applies from the next sweep; callable
-   * detached.
+   * Set the precision passed to every {@link PredictiveLayer.update}.
+   * Applies from the next sweep; callable detached.
    */
   setPrecision: (g: number) => void;
   /** Starts at 1. */
   precision(): number;
 }
 
-/** Intermediate values of one sweep, indexed by layer. */
+/** Values of one sweep, indexed by layer. */
 export interface CycleTrace<T> {
-  /** `actuals[0]` is the input; `actuals[i + 1]` is `errors[i]`. */
-  actuals: T[];
-  /**
-   * Predictions before any update. The top layer predicts from the input;
-   * layer `i` from `predictions[i + 1]`.
-   */
+  /** What `layers[i]` predicts: the input for `i = 0`, else `layers[i - 1]`'s state before the sweep's updates. */
+  signals: T[];
+  /** `layers[i].predict(s)`, with `s` the layer's state before the sweep's updates. */
   predictions: T[];
-  /** `layers[i].computeError(predictions[i], actuals[i])`. */
+  /** `layers[i].computeError(predictions[i], signals[i])`. */
   errors: T[];
-  /** The bottom layer's prediction from a top-down pass after all updates. */
+  /** `layers[i].state()` after the sweep's updates. */
+  states: T[];
+  /** `layers[0].predict(states[0])`: the input prediction after the sweep. */
   output: T;
 }
 
@@ -86,66 +78,45 @@ export interface SettlingTrace<T> {
  * Create a {@link PredictiveHierarchy} over `layers`, ordered bottom to top.
  * Each sweep:
  *
- * 1. Top-down: each layer predicts from the prediction above; the top
- *    layer from the input.
- * 2. Bottom-up: each layer computes its error against the error below
- *    (the bottom layer against the input), then updates with the current
- *    precision.
- * 3. Top-down again; the bottom layer's prediction is the output.
+ * 1. Top-down: every layer predicts the level-below signal from its state.
+ * 2. Error: every layer computes the error of its prediction against that
+ *    signal.
+ * 3. Bottom-up: every layer updates from the error on its own prediction,
+ *    the error on the prediction of its state by the layer above, and the
+ *    current precision.
+ *
+ * Steps 1 and 2 use the states from before the sweep; step 3 runs after all
+ * errors are computed.
  */
 export function createPredictiveHierarchy<T>(
   layers: PredictiveLayer<T>[],
 ): PredictiveHierarchy<T> {
   let precision = 1;
 
-  function predictTopDown(input: T): T[] {
-    const predictions: T[] = new Array(layers.length);
-    let context = input;
-    for (let i = layers.length - 1; i >= 0; i--) {
-      predictions[i] = layers[i].predict(context);
-      context = predictions[i];
-    }
-    return predictions;
-  }
-
   function processWithTrace(input: T): CycleTrace<T> {
-    const predictions = predictTopDown(input);
-
-    const actuals: T[] = new Array(layers.length);
-    const errors: T[] = new Array(layers.length);
-    let actual = input;
-    for (let i = 0; i < layers.length; i++) {
-      actuals[i] = actual;
-      errors[i] = layers[i].computeError(predictions[i], actual);
-      layers[i].update(errors[i], precision);
-      actual = errors[i];
-    }
-
-    const output = predictTopDown(input)[0];
-
-    return { actuals, predictions, errors, output };
+    const signals = layers.map((_, i) => (i === 0 ? input : layers[i - 1].state()));
+    const predictions = layers.map((layer) => layer.predict(layer.state()));
+    const errors = layers.map((layer, i) =>
+      layer.computeError(predictions[i], signals[i]),
+    );
+    layers.forEach((layer, i) => layer.update(errors[i], errors[i + 1], precision));
+    const states = layers.map((layer) => layer.state());
+    return { signals, predictions, errors, states, output: layers[0].predict(states[0]) };
   }
 
   function settle(input: T, options: SettleOptions<T>): SettlingTrace<T> {
     const iterations: CycleTrace<T>[] = [];
     let converged = false;
-
-    for (let i = 0; i < options.maxIterations; i++) {
+    for (let i = 0; i < options.maxIterations && !converged; i++) {
       const trace = processWithTrace(input);
       iterations.push(trace);
-
-      if (options.hasConverged?.(trace.errors, i)) {
-        converged = true;
-        break;
-      }
+      converged = options.hasConverged?.(trace.errors, i) ?? false;
     }
-
-    const last = iterations[iterations.length - 1];
     return {
       iterations,
       converged,
       iterationCount: iterations.length,
-      output: last.output,
+      output: iterations[iterations.length - 1].output,
     };
   }
 
@@ -153,14 +124,10 @@ export function createPredictiveHierarchy<T>(
     layers,
     processWithTrace,
     settle,
-    process(input: T): T {
-      return processWithTrace(input).output;
-    },
-    setPrecision(g: number): void {
+    process: (input) => processWithTrace(input).output,
+    setPrecision(g) {
       precision = g;
     },
-    precision(): number {
-      return precision;
-    },
+    precision: () => precision,
   };
 }

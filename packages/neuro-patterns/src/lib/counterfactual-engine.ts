@@ -74,7 +74,10 @@ export interface CounterfactualEngine<T> {
   evaluate(actual: T, context: GenerationContext<T>): CounterfactualOutcome<T>[];
 }
 
-/** Simulate with `layer.predict`; never calls `update`. */
+/**
+ * Simulate with `layer.predict`: the hypothetical is a layer state, the
+ * outcome the level-below signal it predicts. Never calls `update`.
+ */
 export function predictiveLayerAsSimulator<T>(
   layer: PredictiveLayer<T>
 ): DecoupledSimulator<T> {
