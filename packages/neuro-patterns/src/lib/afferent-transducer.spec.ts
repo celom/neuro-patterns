@@ -6,9 +6,13 @@ import {
   conflictBoostsArousal,
   appraisalAsBroadcast,
   appraisalModulatedDemon,
+  appraisalToSomaticMarker,
+  draftsAsBids,
   draftsAsSelfReport,
   attentionGainForDimension,
   APPRAISAL_DIMENSIONS,
+  type AppraisalDimension,
+  type SignalDraft,
   type TransductionCheck,
   type DraftStrategy,
   type AfferentTransducerConfig,
@@ -17,7 +21,12 @@ import {
   createDialController,
   createDefaultDialConfig,
 } from './neuromodulatory-dial.js';
-import type { Demon } from './pandemonium.js';
+import {
+  softmax,
+  winnerTakeAll,
+  type Demon,
+  type InhibitionStrategy,
+} from './pandemonium.js';
 
 // ---------------------------------------------------------------------------
 // Test-local helpers
@@ -58,6 +67,33 @@ function nDraftStrategy(n: number): DraftStrategy {
       }));
     },
   };
+}
+
+/** Checks returning a fixed value per dimension. */
+function fixedChecks(
+  values: Record<AppraisalDimension, number>
+): TransductionCheck<number>[] {
+  return APPRAISAL_DIMENSIONS.map((dimension) => ({
+    dimension,
+    check: () => values[dimension],
+  }));
+}
+
+/** Routes the lowest-latency draft: scores bids on latency, keeps one. */
+function fastestDraft(): InhibitionStrategy<SignalDraft> {
+  return {
+    select: (bids) =>
+      winnerTakeAll<SignalDraft>().select(
+        bids.map((bid) => ({ output: bid.output, strength: 1 / bid.output.latency }))
+      ),
+  };
+}
+
+function driveMagnitude(
+  drives: { channel: string; magnitude: number }[],
+  channel: string
+): number {
+  return drives.find((d) => d.channel === channel)!.magnitude;
 }
 
 describe('Afferent Transducer', () => {
@@ -349,6 +385,151 @@ describe('Afferent Transducer', () => {
     expect(conflictWithExpect).toBeGreaterThan(conflictNoExpect);
   });
 
+  it('appraisal-error conflict reaches interaction rules in the same call', () => {
+    const transducer = createAfferentTransducer({
+      checks: fixedChecks({
+        valence: 0.9,
+        arousal: 0.5,
+        novelty: 0.5,
+        'goal-relevance': 0.5,
+        conflict: 0.1,
+      }),
+      draftStrategy: nDraftStrategy(2),
+      router: createDefaultSignalRouter(),
+      interactions: [conflictBoostsArousal()],
+      expectation: {
+        expect: () => ({
+          dimensions: {
+            valence: 0.1,
+            arousal: 0.5,
+            novelty: 0.5,
+            'goal-relevance': 0.5,
+            conflict: 0.1,
+          },
+        }),
+      },
+    });
+
+    const signals = transducer.transduce(0);
+
+    // Valence error 0.8 raises conflict 0.1 -> 0.9; the rule then boosts
+    // arousal by (0.9 - 0.5) * 0.3. Without the error the rule would
+    // lower arousal by (0.1 - 0.5) * 0.3.
+    expect(signals.appraisalErrors).toEqual([
+      { dimension: 'valence', expected: 0.1, actual: 0.9, magnitude: 0.8 },
+    ]);
+    expect(signals.demonModifiers['conflict']).toBeCloseTo(0.9, 10);
+    expect(signals.demonModifiers['arousal']).toBeCloseTo(0.62, 10);
+  });
+
+  // -----------------------------------------------------------------------
+  // Draft resolution by competition
+  // -----------------------------------------------------------------------
+  describe('draft resolution', () => {
+    // dualRouteDraftStrategy on these values:
+    //   subcortical: arousal 1.0 (0.8 * 1.3, clamped), goal-relevance 0.3,  salience 0.3
+    //   cortical:    arousal 0.56,                     goal-relevance 0.78, salience 0.4368
+    const checks = fixedChecks({
+      valence: 0.5,
+      arousal: 0.8,
+      novelty: 0.5,
+      'goal-relevance': 0.6,
+      conflict: 0,
+    });
+
+    function transduceWith(strategy?: InhibitionStrategy<SignalDraft>) {
+      const transducer = createAfferentTransducer({
+        checks,
+        draftStrategy: dualRouteDraftStrategy(),
+        router: createDefaultSignalRouter(strategy),
+      });
+      const signals = transducer.transduce(0);
+      return { signals, drafts: transducer.lastDrafts };
+    }
+
+    it('draftsAsBids wraps each draft with its salience as strength', () => {
+      const { drafts } = transduceWith();
+      const bids = draftsAsBids(drafts);
+
+      expect(bids.map((b) => b.output)).toEqual([...drafts]);
+      expect(bids.map((b) => b.output.route)).toEqual(['subcortical', 'cortical']);
+      expect(bids[0].strength).toBeCloseTo(0.3, 10);
+      expect(bids[1].strength).toBeCloseTo(0.4368, 10);
+    });
+
+    it('winnerTakeAll routes the cortical draft; drives differ from the fastest draft', () => {
+      const cortical = transduceWith(winnerTakeAll());
+      const fastest = transduceWith(fastestDraft());
+
+      expect(cortical.signals.profile).toEqual(cortical.drafts[1].profile);
+      expect(fastest.signals.profile).toEqual(fastest.drafts[0].profile);
+
+      // NE drive = (arousal - 0.5) * 0.4, 5-HT drive = (goal-relevance - 0.5) * 0.4
+      expect(driveMagnitude(cortical.signals.drives, 'norepinephrine')).toBeCloseTo(0.024, 10);
+      expect(driveMagnitude(fastest.signals.drives, 'norepinephrine')).toBeCloseTo(0.2, 10);
+      expect(driveMagnitude(cortical.signals.drives, 'serotonin')).toBeCloseTo(0.112, 10);
+      expect(driveMagnitude(fastest.signals.drives, 'serotonin')).toBeCloseTo(-0.08, 10);
+
+      expect(cortical.signals.salience).toBeCloseTo(0.4368, 10);
+      expect(fastest.signals.salience).toBeCloseTo(0.3, 10);
+    });
+
+    it('without a strategy both drafts shape the signals, weighted by salience', () => {
+      const { signals } = transduceWith();
+
+      const total = 0.3 + 0.4368;
+      const arousal = (0.3 * 1.0 + 0.4368 * 0.56) / total;
+      const goalRelevance = (0.3 * 0.3 + 0.4368 * 0.78) / total;
+
+      expect(signals.demonModifiers['arousal']).toBeCloseTo(arousal, 10);
+      expect(signals.demonModifiers['goal-relevance']).toBeCloseTo(goalRelevance, 10);
+      expect(driveMagnitude(signals.drives, 'norepinephrine')).toBeCloseTo(
+        (arousal - 0.5) * 0.4,
+        10
+      );
+      expect(driveMagnitude(signals.drives, 'serotonin')).toBeCloseTo(
+        (goalRelevance - 0.5) * 0.4,
+        10
+      );
+      expect(signals.salience).toBeCloseTo(
+        (0.3 * 0.3 + 0.4368 * 0.4368) / total,
+        10
+      );
+    });
+
+    it('softmax blends the drafts; a lower temperature weights the cortical draft more', () => {
+      const blendedArousal = (temperature: number) => {
+        const subcorticalWeight =
+          1 / (1 + Math.exp((0.4368 - 0.3) / temperature));
+        return subcorticalWeight * 1.0 + (1 - subcorticalWeight) * 0.56;
+      };
+
+      const strategy = softmax<SignalDraft>(1);
+      const warm = transduceWith(strategy).signals;
+      strategy.setTemperature(0.05);
+      const cool = transduceWith(strategy).signals;
+
+      expect(warm.demonModifiers['arousal']).toBeCloseTo(blendedArousal(1), 10);
+      expect(cool.demonModifiers['arousal']).toBeCloseTo(blendedArousal(0.05), 10);
+      // blendedArousal(1) ≈ 0.765, blendedArousal(0.05) ≈ 0.587: cooling
+      // moves arousal toward the cortical draft's 0.56
+      expect(cool.demonModifiers['arousal']).toBeLessThan(
+        warm.demonModifiers['arousal']
+      );
+    });
+
+    it('a strategy with no survivors yields empty signals', () => {
+      const { signals } = transduceWith({ select: () => [] });
+
+      expect(signals).toEqual({
+        drives: [],
+        salience: 0,
+        demonModifiers: {},
+        appraisalErrors: [],
+      });
+    });
+  });
+
   // -----------------------------------------------------------------------
   // 12-14. Signal routing
   // -----------------------------------------------------------------------
@@ -522,6 +703,60 @@ describe('Afferent Transducer', () => {
     expect(report.timestamp).toBeGreaterThan(0);
   });
 
+  it('draftsAsSelfReport stamps the report from the injected clock', () => {
+    const transducer = createAfferentTransducer(minimalConfig(0.5));
+    transducer.transduce(0.8);
+
+    expect(draftsAsSelfReport(transducer, () => 1234).timestamp).toBe(1234);
+  });
+
+  it.each([
+    { appraisalValence: 0, markerValence: -1 },
+    { appraisalValence: 0.5, markerValence: 0 },
+    { appraisalValence: 1, markerValence: 1 },
+  ])(
+    'appraisalToSomaticMarker maps valence $appraisalValence to $markerValence',
+    ({ appraisalValence, markerValence }) => {
+      const marker = appraisalToSomaticMarker({
+        dimensions: {
+          valence: appraisalValence,
+          arousal: 0.7,
+          novelty: 0.2,
+          'goal-relevance': 0.4,
+          conflict: 0.9,
+        },
+        salience: 0.28,
+      });
+
+      expect(marker).toEqual({
+        valence: markerValence,
+        arousal: 0.7,
+        goalRelevance: 0.4,
+      });
+    }
+  );
+
+  it('appraisalToSomaticMarker converts the routed profile of a transduction', () => {
+    const transducer = createAfferentTransducer({
+      checks: fixedChecks({
+        valence: 0.2,
+        arousal: 0.8,
+        novelty: 0.5,
+        'goal-relevance': 0.6,
+        conflict: 0,
+      }),
+      draftStrategy: dualRouteDraftStrategy(),
+      router: createDefaultSignalRouter(winnerTakeAll()),
+    });
+
+    const marker = appraisalToSomaticMarker(transducer.transduce(0).profile!);
+
+    // Cortical draft: valence 0.2, arousal 0.8 * 0.7, goal-relevance 0.6 * 1.3
+    expect(marker.valence).toBeCloseTo(-0.6, 10);
+    expect(marker.arousal).toBeCloseTo(0.56, 10);
+    expect(marker.goalRelevance).toBeCloseTo(0.78, 10);
+  });
+
   // -----------------------------------------------------------------------
   // 20-21. Anti-patterns (negative tests)
   // -----------------------------------------------------------------------
@@ -571,8 +806,8 @@ describe('Afferent Transducer', () => {
     expect(singleton.lastDrafts).toHaveLength(1);
     expect(dualRoute.lastDrafts).toHaveLength(2);
 
-    // The dual-route subcortical draft amplifies arousal — the signal
-    // routed through it will differ from the unmodified singleton
+    // The dual-route drafts rescale arousal — their blend differs
+    // from the unmodified singleton
     const singletonArousalDrive = singleton.transduce(0).drives.find(
       (d) => d.channel === 'norepinephrine'
     )!;

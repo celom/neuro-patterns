@@ -4,6 +4,7 @@ import {
   topK,
   softmax,
   type Demon,
+  type InhibitionStrategy,
 } from './pandemonium.js';
 
 function createClassifierDemon(
@@ -158,6 +159,58 @@ describe('Pandemonium', () => {
       expect(b?.strength).toBe(0.1);
     });
 
+    describe('suppressed when demons share an output', () => {
+      const shared: Demon<string, string>[] = [
+        { evaluate: () => ({ output: 'left', strength: 0.9 }) },
+        { evaluate: () => ({ output: 'left', strength: 0.5 }) },
+        { evaluate: () => ({ output: 'right', strength: 0.7 }) },
+      ];
+
+      it('WTA: a losing bid with the winner\'s output is suppressed', () => {
+        const trace = createPandemonium(shared, winnerTakeAll()).competeWithTrace('x');
+        expect(trace.selected).toEqual([{ output: 'left', strength: 0.9 }]);
+        expect(trace.suppressed).toEqual([
+          { output: 'left', strength: 0.5 },
+          { output: 'right', strength: 0.7 },
+        ]);
+      });
+
+      it('topK: a losing bid with a survivor\'s output is suppressed', () => {
+        const trace = createPandemonium(shared, topK(2)).competeWithTrace('x');
+        expect(trace.selected).toEqual([
+          { output: 'left', strength: 0.9 },
+          { output: 'right', strength: 0.7 },
+        ]);
+        expect(trace.suppressed).toEqual([{ output: 'left', strength: 0.5 }]);
+      });
+
+      it('softmax: suppressed is empty and raw strengths are kept', () => {
+        const trace = createPandemonium(shared, softmax(1)).competeWithTrace('x');
+        expect(trace.suppressed).toEqual([]);
+        expect(trace.rawBids).toEqual([
+          { output: 'left', strength: 0.9 },
+          { output: 'left', strength: 0.5 },
+          { output: 'right', strength: 0.7 },
+        ]);
+      });
+
+      it('custom strategy: a survivor with a reassigned strength leaves the other raw bids suppressed', () => {
+        const weakestTakesAll: InhibitionStrategy<string> = {
+          select(bids) {
+            const weakest = bids.reduce((a, b) => (b.strength < a.strength ? b : a));
+            weakest.strength = 1;
+            return [weakest];
+          },
+        };
+        const trace = createPandemonium(shared, weakestTakesAll).competeWithTrace('x');
+        expect(trace.selected).toEqual([{ output: 'left', strength: 1 }]);
+        expect(trace.suppressed).toEqual([
+          { output: 'left', strength: 0.9 },
+          { output: 'right', strength: 0.7 },
+        ]);
+      });
+    });
+
     it('empty demons: all arrays empty', () => {
       const p = createPandemonium([], winnerTakeAll<string>());
       const trace = p.competeWithTrace('test');
@@ -202,6 +255,24 @@ describe('Pandemonium', () => {
     it('should return empty array for no demons', () => {
       const p = createPandemonium([], softmax<string>(1));
       expect(p.compete('test')).toEqual([]);
+    });
+
+    it('setTemperature sharpens the distribution on the next compete()', () => {
+      const fixed: Demon<string, string>[] = [
+        { evaluate: () => ({ output: 'a', strength: 2 }) },
+        { evaluate: () => ({ output: 'b', strength: 1 }) },
+      ];
+      const strategy = softmax<string>(1);
+      const p = createPandemonium(fixed, strategy);
+      const setTemp: (t: number) => void = strategy.setTemperature;
+
+      expect(strategy.temperature).toBe(1);
+      expect(p.compete('x')[0].strength).toBeCloseTo(1 / (1 + Math.exp(-1)));
+
+      setTemp(0.5);
+
+      expect(strategy.temperature).toBe(0.5);
+      expect(p.compete('x')[0].strength).toBeCloseTo(1 / (1 + Math.exp(-2)));
     });
   });
 });

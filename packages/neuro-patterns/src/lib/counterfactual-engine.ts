@@ -101,18 +101,28 @@ export interface CounterfactualOutcome<T> {
  * hippocampal-PFC interface (Daw et al. 2005).
  */
 export interface GenerationContext<T> {
+  /** Prediction-error magnitudes. Read by {@link errorDrivenGenerator}. */
   readonly recentErrors: readonly number[];
+  /** Observer divergence magnitudes. Read by {@link divergenceDrivenGenerator}. */
   readonly recentDivergences: readonly number[];
+  /** Read by {@link narrativeBranchGenerator}. */
   readonly narrativeEpisodes: readonly Episode<T>[];
+  /** Read by {@link stochasticGenerator}. */
   readonly explorationBreadth: number;
 }
 
 /**
  * Configuration for the counterfactual engine.
  *
- * maxScenarios is LOAD-BEARING: without it, the Armchair Philosopher
- * anti-pattern is structurally possible (endless simulation without acting).
- * Maps to working memory capacity constraint ~3-5 (Cowan 2001).
+ * maxScenarios bounds the outcomes evaluate() returns: every generated
+ * scenario is simulated and ranked, then the top maxScenarios are handed
+ * downstream. Maps to working memory capacity constraint ~3-5 (Cowan 2001).
+ *
+ * Simulation work per evaluate() is bounded by the generators: `topK` on
+ * {@link errorDrivenGenerator} and {@link divergenceDrivenGenerator},
+ * `count` on {@link stochasticGenerator}, and the episode count for
+ * {@link narrativeBranchGenerator}. These bounds guard against the
+ * Armchair Philosopher anti-pattern (endless simulation without acting).
  */
 export interface CounterfactualEngineConfig<T> {
   readonly simulator: DecoupledSimulator<T>;
@@ -122,8 +132,9 @@ export interface CounterfactualEngineConfig<T> {
 }
 
 /**
- * Stateless per cycle — same inputs, same outputs.
- * History belongs to Memory Consolidation, not the engine.
+ * Holds no state between evaluate() calls. With deterministic generators
+ * and a deterministic simulator, the same inputs give the same outputs.
+ * History belongs to Memory Consolidation.
  */
 export interface CounterfactualEngine<T> {
   evaluate(actual: T, context: GenerationContext<T>): CounterfactualOutcome<T>[];
@@ -158,22 +169,19 @@ export function predictiveLayerAsSimulator<T>(
 // ---------------------------------------------------------------------------
 
 /**
- * Generate scenarios from the highest-magnitude errors.
- *
- * Sorts recentErrors by absolute value descending, takes topK,
- * and creates one scenario per error using the provided factory.
- *
- * Maps to PFC model-based planning triggered by large prediction
- * errors (Daw et al. 2005).
+ * One scenario per magnitude, highest absolute value first, at most topK.
+ * The factory receives the magnitude's index in the signal.
  */
-export function errorDrivenGenerator<T>(
-  makeIntervention: (actual: T, errorIdx: number) => Intervention<T>,
+function magnitudeDrivenGenerator<T>(
+  signal: (context: GenerationContext<T>) => readonly number[],
+  source: string,
+  makeIntervention: (actual: T, idx: number) => Intervention<T>,
   topK?: number
 ): ScenarioGenerator<T> {
   return {
     generate(actual: T, context: GenerationContext<T>): Scenario<T>[] {
-      const indexed = context.recentErrors.map((err, idx) => ({ err, idx }));
-      indexed.sort((a, b) => Math.abs(b.err) - Math.abs(a.err));
+      const indexed = signal(context).map((magnitude, idx) => ({ magnitude, idx }));
+      indexed.sort((a, b) => Math.abs(b.magnitude) - Math.abs(a.magnitude));
 
       const selected = topK !== undefined ? indexed.slice(0, topK) : indexed;
 
@@ -183,11 +191,55 @@ export function errorDrivenGenerator<T>(
           actual,
           interventions: [intervention],
           hypothetical: intervention.apply(actual),
-          source: 'error-driven',
+          source,
         };
       });
     },
   };
+}
+
+/**
+ * Generate scenarios from the highest-magnitude errors.
+ *
+ * Sorts recentErrors by absolute value descending, takes topK,
+ * and creates one scenario per error using the provided factory.
+ * Scenario source: 'error-driven'.
+ *
+ * Maps to PFC model-based planning triggered by large prediction
+ * errors (Daw et al. 2005).
+ */
+export function errorDrivenGenerator<T>(
+  makeIntervention: (actual: T, errorIdx: number) => Intervention<T>,
+  topK?: number
+): ScenarioGenerator<T> {
+  return magnitudeDrivenGenerator(
+    (context) => context.recentErrors,
+    'error-driven',
+    makeIntervention,
+    topK
+  );
+}
+
+/**
+ * Generate scenarios from the highest-magnitude Observer divergences.
+ *
+ * Sorts recentDivergences by absolute value descending, takes topK,
+ * and creates one scenario per divergence using the provided factory.
+ * Scenario source: 'divergence-driven'.
+ *
+ * Observer → Counterfactuals seam: pass `Divergence.magnitude` values
+ * as `GenerationContext.recentDivergences`.
+ */
+export function divergenceDrivenGenerator<T>(
+  makeIntervention: (actual: T, divergenceIdx: number) => Intervention<T>,
+  topK?: number
+): ScenarioGenerator<T> {
+  return magnitudeDrivenGenerator(
+    (context) => context.recentDivergences,
+    'divergence-driven',
+    makeIntervention,
+    topK
+  );
 }
 
 /**
@@ -267,15 +319,15 @@ export function absoluteContrast(): ContrastiveEvaluator<number> {
 // ---------------------------------------------------------------------------
 
 /**
- * Create a stateless counterfactual engine.
+ * Create a counterfactual engine. It holds no state between calls.
  *
  * Pipeline per evaluate() call:
  * 1. All generators produce scenarios from (actual, context)
  * 2. Scenarios are merged
- * 3. Each scenario is simulated (decoupled — no update)
+ * 3. Every scenario is simulated (decoupled — no update)
  * 4. Contrastive value is computed for each outcome
  * 5. Outcomes are sorted by contrastive value descending
- * 6. Truncated to maxScenarios budget
+ * 6. The top maxScenarios outcomes are returned
  *
  * Maps to hippocampal-PFC circuit: hippocampus generates candidates,
  * PFC evaluates, OFC ranks, working memory bounds the set
@@ -305,7 +357,7 @@ export function createCounterfactualEngine<T>(
       // 3. Sort by contrastive value descending
       outcomes.sort((a, b) => b.contrastiveValue - a.contrastiveValue);
 
-      // 4. Truncate to budget
+      // 4. Return the top maxScenarios outcomes
       return outcomes.slice(0, config.maxScenarios);
     },
   };
@@ -322,21 +374,20 @@ export function createCounterfactualEngine<T>(
  * become high-priority traces for consolidation, ensuring the system
  * preferentially remembers surprising hypotheticals.
  *
+ * Trace i is stamped `clock() + i`; `clock` is read once per call.
+ *
  * Maps to hippocampal encoding of prediction-error-weighted events
  * (Kumaran & McClelland 2012).
  */
 export function outcomesAsTraces<T>(
   outcomes: readonly CounterfactualOutcome<T>[],
-  scaleFactor: number
+  scaleFactor: number,
+  clock: () => number = Date.now
 ): Trace<T>[] {
-  const now = Date.now();
+  const now = clock();
   return outcomes.map((outcome, i) => ({
     content: outcome.simulatedOutcome,
     timestamp: now + i,
     marker: toSomaticMarker(outcome.contrastiveValue * scaleFactor),
   }));
 }
-
-// ---------------------------------------------------------------------------
-// Pattern descriptor
-// ---------------------------------------------------------------------------

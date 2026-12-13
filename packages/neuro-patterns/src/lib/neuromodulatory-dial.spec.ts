@@ -9,7 +9,9 @@ import {
   acetylcholineToLearningRate,
   serotoninToTemporalWindow,
   CHANNELS,
+  type CrossChannelRule,
   type DialConfig,
+  type GainFunction,
 } from './neuromodulatory-dial.js';
 
 // ---------------------------------------------------------------------------
@@ -279,6 +281,81 @@ describe('Neuromodulatory Dial', () => {
     expect(dial.state.serotonin.phasic).toBeLessThan(0);
   });
 
+  it('interaction and pending drives clamp tonic to [0, 1] and phasic to [-1, 1]', () => {
+    const config = minimalConfig(0.5);
+    for (const ch of CHANNELS) {
+      config.decay[ch] = { rate: 1.0, threshold: 0 };
+    }
+    const rule = (
+      target: CrossChannelRule['target'],
+      magnitude: number,
+      mode: 'tonic' | 'phasic'
+    ): CrossChannelRule => ({
+      source: 'dopamine',
+      target,
+      interact: () => ({ channel: target, magnitude, mode, source: 'test' }),
+    });
+    config.interactions = [
+      rule('norepinephrine', 2, 'tonic'),
+      rule('acetylcholine', -2, 'phasic'),
+    ];
+    const dial = createDialController(config);
+
+    dial.drive({ channel: 'serotonin', magnitude: -2, mode: 'tonic', source: 'test' });
+    dial.drive({ channel: 'dopamine', magnitude: 2, mode: 'phasic', source: 'test' });
+    dial.tick();
+
+    expect(dial.state.norepinephrine.tonic).toBe(1);
+    expect(dial.state.acetylcholine.phasic).toBe(-1);
+    expect(dial.state.serotonin.tonic).toBe(0);
+    expect(dial.state.dopamine.phasic).toBe(1);
+  });
+
+  it('controller applies an interaction drive to the channel the drive names', () => {
+    const config = minimalConfig(0.5);
+    config.decay.acetylcholine = { rate: 1.0, threshold: 0 };
+    config.interactions = [
+      {
+        source: 'dopamine',
+        target: 'serotonin',
+        interact: (sourceEffective) => ({
+          channel: 'acetylcholine',
+          magnitude: sourceEffective * 0.2,
+          mode: 'phasic',
+          source: 'test',
+        }),
+      },
+    ];
+    const dial = createDialController(config);
+
+    dial.tick();
+
+    expect(dial.state.acetylcholine.phasic).toBeCloseTo(0.1, 10);
+    expect(dial.state.serotonin.phasic).toBe(0);
+  });
+
+  it('interaction rules are one-directional: the target does not drive the source', () => {
+    const config = minimalConfig(0.5);
+    config.interactions = [
+      daNEReciprocal(),
+      ne5HTAntagonism(),
+      da5HTOpponency(),
+    ];
+    const dial = createDialController(config);
+
+    // Push the targets high and leave DA at its neutral 0.5
+    dial.drive({ channel: 'norepinephrine', magnitude: 0.4, mode: 'tonic', source: 'test' });
+    dial.drive({ channel: 'serotonin', magnitude: 0.4, mode: 'tonic', source: 'test' });
+    dial.tick();
+
+    expect(dial.state.dopamine.phasic).toBe(0);
+    expect(dial.state.dopamine.tonic).toBe(0.5);
+    // NE 0.9 is above the 5-HT rule's 0.4 neutral point: -(0.9 - 0.4) * 0.1 * decay 0.8
+    expect(dial.state.serotonin.phasic).toBeCloseTo(-0.04, 10);
+    // 5-HT does not drive NE
+    expect(dial.state.norepinephrine.phasic).toBe(0);
+  });
+
   // -----------------------------------------------------------------------
   // 13. Cascade stability
   // -----------------------------------------------------------------------
@@ -376,6 +453,64 @@ describe('Neuromodulatory Dial', () => {
     // 5HT effective = 0.8, window = 10 + 0.8 * 90 = 82
     expect(window).toBeCloseTo(82, 0);
   });
+
+  it.each<{
+    name: string;
+    bridge: (set: (x: number) => void, min: number, max: number) => GainFunction;
+    channel: GainFunction['channel'];
+    atZero: number;
+    atQuarter: number;
+    atOne: number;
+  }>([
+    {
+      name: 'dopamineToPandemoniumTemperature',
+      bridge: dopamineToPandemoniumTemperature,
+      channel: 'dopamine',
+      atZero: 6,
+      atQuarter: 5,
+      atOne: 2,
+    },
+    {
+      name: 'norepinephrineToPrecisionGain',
+      bridge: norepinephrineToPrecisionGain,
+      channel: 'norepinephrine',
+      atZero: 2,
+      atQuarter: 3,
+      atOne: 6,
+    },
+    {
+      name: 'acetylcholineToLearningRate',
+      bridge: acetylcholineToLearningRate,
+      channel: 'acetylcholine',
+      atZero: 2,
+      atQuarter: 3,
+      atOne: 6,
+    },
+    {
+      name: 'serotoninToTemporalWindow',
+      bridge: serotoninToTemporalWindow,
+      channel: 'serotonin',
+      atZero: 2,
+      atQuarter: 3,
+      atOne: 6,
+    },
+  ])(
+    '$name maps effective level linearly onto [min, max]',
+    ({ bridge, channel, atZero, atQuarter, atOne }) => {
+      const written: number[] = [];
+      const gain = bridge((x) => written.push(x), 2, 6);
+
+      gain.apply(0);
+      gain.apply(0.25);
+      gain.apply(1);
+      // Out-of-range levels clamp to the range ends
+      gain.apply(-1);
+      gain.apply(2);
+
+      expect(gain.channel).toBe(channel);
+      expect(written).toEqual([atZero, atQuarter, atOne, atZero, atOne]);
+    }
+  );
 
   // -----------------------------------------------------------------------
   // 18. Gains fire on each tick

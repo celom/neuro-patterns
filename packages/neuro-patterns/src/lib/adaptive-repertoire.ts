@@ -4,7 +4,10 @@ import type { Bid, Demon } from './pandemonium.js';
 export interface Contribution<O> {
   /** The member's proposed output for the given input. */
   output: O;
-  /** Population coupling weight — how strongly this member participates in the aggregate. */
+  /**
+   * Population coupling weight — how strongly this member participates in the aggregate.
+   * A {@link Repertoire} reads a member's own value once, as the member's initial weight.
+   */
   weight: number;
   /** Identifies which member produced this contribution. */
   memberId: string;
@@ -50,14 +53,11 @@ export interface CrossCheckAggregator<O> {
 }
 
 /**
- * Manages the weight evolution of repertoire members over time.
- * Different strategies produce qualitatively different diversity
- * dynamics, analogous to InhibitionStrategy in Pandemonium.
- *
- * This interface has no Pandemonium counterpart — a deep structural
- * asymmetry. Competition naturally maintains diversity (losers
- * differentiate or die); cooperation requires active diversity
- * maintenance to prevent groupthink collapse.
+ * Revises the weights of repertoire members each cycle. The
+ * {@link Repertoire} stores the revised weights, so successive
+ * updates compound. Different strategies produce qualitatively
+ * different diversity dynamics, analogous to InhibitionStrategy in
+ * Pandemonium.
  */
 export interface DiversityStrategy<I, O> {
   /**
@@ -67,10 +67,7 @@ export interface DiversityStrategy<I, O> {
   update(input: I, contributions: Contribution<O>[]): Contribution<O>[];
 }
 
-/**
- * Configuration for {@link hebbianDiversity}.
- * Maps to BCM rule parameters in biological synaptic plasticity.
- */
+/** Configuration for {@link hebbianDiversity}. */
 export interface HebbianConfig<O> {
   /** Learning rate for weight increases (LTP rate). Range: (0, 1]. */
   potentiationRate: number;
@@ -78,8 +75,8 @@ export interface HebbianConfig<O> {
   depressionRate: number;
   /**
    * Measures co-activation between a member's output and the input.
-   * Returns a value where positive indicates co-activation (potentiate)
-   * and negative indicates anti-correlation (depress).
+   * Positive values indicate co-activation, negative values
+   * anti-correlation.
    *
    * This is the pattern's core substrate-independence abstraction:
    * it externalizes the coincidence detection that, in biology,
@@ -89,54 +86,47 @@ export interface HebbianConfig<O> {
 }
 
 /**
- * Create a Hebbian diversity strategy based on the BCM learning rule.
+ * Create a Hebbian diversity strategy with weight decay.
  *
- * Co-activation between a member's output and the input drives weight
- * changes: positive co-activation strengthens the connection (LTP),
- * negative co-activation weakens it (LTD). A sliding threshold
- * (the mean weight across the population) determines the crossover
- * point, preventing runaway excitation.
+ * Each cycle moves a member's weight toward its co-activation with
+ * the input: `weight += rate * (coactivation - weight)`, floored at 0.
+ * The member's own weight is the LTP/LTD crossover: co-activation
+ * above it strengthens the member at `potentiationRate`,
+ * co-activation below it weakens the member at `depressionRate`.
  *
- * Brain mapping: BCM rule (Bienenstock, Cooper & Munro 1982),
- * formalized Hebbian plasticity with sliding threshold.
+ * Under sustained input each weight converges to the member's
+ * co-activation. Weights stay bounded by the co-activation range,
+ * co-active members coexist ranked by co-activation, and
+ * anti-correlated members decay to 0.
+ *
+ * Brain mapping: Hebbian LTP/LTD with a sliding modification
+ * threshold, after the BCM rule (Bienenstock, Cooper & Munro 1982).
+ * The threshold here is linear in the member's co-activation history;
+ * BCM's is quadratic in postsynaptic activity.
  */
 export function hebbianDiversity<O>(
-  config: HebbianConfig<O>
+  config: HebbianConfig<O>,
 ): DiversityStrategy<O, O> {
   return {
     update(input: O, contributions: Contribution<O>[]): Contribution<O>[] {
-      if (contributions.length === 0) return [];
-
-      // Sliding threshold: mean weight across population (BCM theta)
-      const meanWeight =
-        contributions.reduce((sum, c) => sum + c.weight, 0) /
-        contributions.length;
-
       return contributions.map((c) => {
-        const correlation = config.coactivation(c.output, input);
-
-        let delta: number;
-        if (correlation > 0) {
-          // LTP: strengthen proportional to co-activation, modulated by distance from mean
-          delta =
-            config.potentiationRate * correlation * (c.weight - meanWeight + 1);
-        } else {
-          // LTD: weaken proportional to anti-correlation
-          delta = config.depressionRate * correlation;
-        }
-
-        const newWeight = Math.max(0, c.weight + delta);
-        return { output: c.output, weight: newWeight, memberId: c.memberId };
+        const gap = config.coactivation(c.output, input) - c.weight;
+        const rate = gap > 0 ? config.potentiationRate : config.depressionRate;
+        return {
+          output: c.output,
+          weight: Math.max(0, c.weight + rate * gap),
+          memberId: c.memberId,
+        };
       });
     },
   };
 }
 
 /**
- * Enforces homeostatic constraints on repertoire member weights,
- * preventing the three failure modes of unconstrained Hebbian
- * learning: runaway excitation, diversity collapse, and dead weight
- * accumulation.
+ * Enforces homeostatic constraints on repertoire member weights: a
+ * fixed total weight budget, decay of weights that stopped rising,
+ * and pruning of sub-threshold weights. Normalizing to the budget
+ * preserves the ratios between member weights.
  */
 export interface HomeostaticRegulator<O> {
   /** Regulate the population's weights. Returns contributions with adjusted weights. */
@@ -153,14 +143,15 @@ export interface HomeostaticConfig {
   totalWeightBudget: number;
   /**
    * Minimum weight for any member. Members falling below this
-   * threshold are pruned (weight set to 0). Maps to complement-mediated
-   * synapse elimination (Schafer et al. 2012).
+   * threshold are pruned (weight set to 0); a diversity strategy can
+   * raise the weight again on a later cycle. Maps to
+   * complement-mediated synapse elimination (Schafer et al. 2012).
    */
   minimumWeight: number;
   /**
    * Multiplicative decay factor applied each cycle to weights that
-   * were not strengthened. Range: (0, 1]. Maps to synaptic scaling
-   * (Turrigiano 2008).
+   * did not rise since the previous cycle. Range: (0, 1]. Maps to
+   * synaptic scaling (Turrigiano 2008).
    */
   decayRate: number;
 }
@@ -170,14 +161,19 @@ export interface HomeostaticConfig {
  * mechanisms in sequence:
  *
  * 1. **Synaptic scaling** (Turrigiano 2008): Multiplicative decay of
- *    weights that did not increase since the last cycle.
+ *    weights that did not rise above the weight this regulator
+ *    returned for the member on the previous cycle. A member's first
+ *    cycle sets its baseline without decay.
  * 2. **Competitive normalization** (Carandini & Heeger 2012): Divisive
  *    normalization rescaling all weights to sum to totalWeightBudget.
  * 3. **Inactive pruning** (Schafer et al. 2012): Members whose weight
  *    falls below minimumWeight are zeroed out.
+ *
+ * Step 1 assumes the caller feeds the returned weights into the next
+ * cycle, as {@link Repertoire} does.
  */
 export function createHomeostaticRegulator<O>(
-  config: HomeostaticConfig
+  config: HomeostaticConfig,
 ): HomeostaticRegulator<O> {
   const previousWeights = new Map<string, number>();
 
@@ -185,11 +181,13 @@ export function createHomeostaticRegulator<O>(
     regulate(contributions: Contribution<O>[]): Contribution<O>[] {
       if (contributions.length === 0) return [];
 
-      // 1. Synaptic scaling: decay weights that did not increase
+      // 1. Synaptic scaling: decay weights that did not rise
       let regulated = contributions.map((c) => {
-        const prev = previousWeights.get(c.memberId) ?? c.weight;
+        const prev = previousWeights.get(c.memberId);
         const decayed =
-          c.weight <= prev ? c.weight * config.decayRate : c.weight;
+          prev !== undefined && c.weight <= prev
+            ? c.weight * config.decayRate
+            : c.weight;
         return { ...c, weight: decayed };
       });
 
@@ -229,8 +227,8 @@ export interface RepertoireConfig<I, O> {
 
 /**
  * Orchestrates cooperative population coding: runs every member,
- * optionally applies a diversity strategy to update weights, and
- * aggregates contributions through cross-checking.
+ * trains member weights across cycles through the diversity strategy
+ * and regulator, and aggregates contributions through cross-checking.
  *
  * Dual of {@link import('./pandemonium.js').Pandemonium Pandemonium}:
  * where Pandemonium runs members and selects winners through
@@ -241,33 +239,83 @@ export interface Repertoire<I, O> {
   /** All current members of the repertoire. */
   readonly members: readonly RepertoireMember<I, O>[];
   /**
-   * Run one cycle: collect contributions from all members, update
-   * weights via diversity strategy (if present), and aggregate.
+   * Current weight of each member, keyed by member id. A member's
+   * entry starts at its own contributed weight on its first cycle.
+   */
+  readonly weights: ReadonlyMap<string, number>;
+  /**
+   * Scales the weight change the diversity strategy produces each
+   * cycle: 1 applies it in full, 0 freezes the weights. Starts at 1.
+   */
+  readonly learningRate: number;
+  /**
+   * Set {@link Repertoire.learningRate}. Callable unbound, so it can be
+   * passed as the `setLR` argument of
+   * {@link import('./neuromodulatory-dial.js').acetylcholineToLearningRate acetylcholineToLearningRate}.
+   */
+  readonly setLearningRate: (lr: number) => void;
+  /**
+   * Run one cycle: collect contributions from all members, apply the
+   * stored weights, revise them via the diversity strategy and the
+   * regulator (if present), store the result, and aggregate.
    */
   crossCheck(input: I): CrossCheckResult<O>;
 }
 
 /**
  * Create a {@link Repertoire} that wires together members, an optional
- * diversity strategy, and a cross-check aggregator.
+ * diversity strategy, an optional regulator, and a cross-check
+ * aggregator.
  */
 export function createRepertoire<I, O>(
-  config: RepertoireConfig<I, O>
+  config: RepertoireConfig<I, O>,
 ): Repertoire<I, O> {
+  const weights = new Map<string, number>();
+  let learningRate = 1;
+
   return {
     get members() {
       return config.members;
     },
 
+    get weights() {
+      return weights;
+    },
+
+    get learningRate() {
+      return learningRate;
+    },
+
+    setLearningRate(lr: number): void {
+      learningRate = lr;
+    },
+
     crossCheck(input: I): CrossCheckResult<O> {
-      let contributions = config.members.map((m) => m.contribute(input));
+      let contributions = config.members.map((m) => {
+        const c = m.contribute(input);
+        const weight = weights.get(c.memberId) ?? c.weight;
+        weights.set(c.memberId, weight);
+        return { ...c, weight };
+      });
 
       if (config.diversity) {
-        contributions = config.diversity.update(input, contributions);
+        contributions = config.diversity
+          .update(input, contributions)
+          .map((c) => {
+            const stored = weights.get(c.memberId) ?? c.weight;
+            return {
+              ...c,
+              weight: stored + learningRate * (c.weight - stored),
+            };
+          });
       }
 
       if (config.regulator) {
         contributions = config.regulator.regulate(contributions);
+      }
+
+      for (const c of contributions) {
+        weights.set(c.memberId, c.weight);
       }
 
       return config.aggregator.aggregate(contributions);
@@ -277,16 +325,11 @@ export function createRepertoire<I, O>(
 
 /**
  * Bridge: convert a cooperative {@link RepertoireMember} into a
- * competitive {@link Demon}. The member's contribution weight becomes
- * the bid strength.
- *
- * This is the "nursery" composition: the Repertoire maintains and
- * trains a diverse population through Hebbian self-organization.
- * When macro-level competition is needed, members graduate into
- * a Pandemonium where they compete through inhibition.
+ * competitive {@link Demon}. The member's own contributed weight
+ * becomes the bid strength.
  */
 export function memberAsDemon<I, O>(
-  member: RepertoireMember<I, O>
+  member: RepertoireMember<I, O>,
 ): Demon<I, O> {
   return {
     evaluate(input: I): Bid<O> {
@@ -294,6 +337,32 @@ export function memberAsDemon<I, O>(
       return { output: contribution.output, strength: contribution.weight };
     },
   };
+}
+
+/**
+ * Bridge: convert every member of a {@link Repertoire} into a
+ * competitive {@link Demon} that bids with the member's output and
+ * its current weight in the repertoire. A member the repertoire has
+ * not yet cycled bids with its own contributed weight.
+ *
+ * This is the "nursery" composition: the Repertoire trains a
+ * population through its diversity strategy. When macro-level
+ * competition is needed, members graduate into a Pandemonium where
+ * they compete through inhibition.
+ */
+export function repertoireAsDemons<I, O>(
+  repertoire: Repertoire<I, O>,
+): Demon<I, O>[] {
+  return repertoire.members.map((member) => ({
+    evaluate(input: I): Bid<O> {
+      const contribution = member.contribute(input);
+      return {
+        output: contribution.output,
+        strength:
+          repertoire.weights.get(contribution.memberId) ?? contribution.weight,
+      };
+    },
+  }));
 }
 
 /**
@@ -367,7 +436,7 @@ export function weightedAverageCrossCheck(): CrossCheckAggregator<number> {
       const weightedVariance =
         active.reduce(
           (sum, c) => sum + c.weight * (c.output - weightedMean) ** 2,
-          0
+          0,
         ) / totalWeight;
 
       return {

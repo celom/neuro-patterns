@@ -49,70 +49,110 @@ export interface ModulationCallback<T> {
   onModulation(signal: ModulationSignal<T>): void;
 }
 
+/** Configuration for {@link createObserver}. */
 export interface ObserverConfig<T> {
+  /** Scores each report/observation pair. */
   strategy: DivergenceStrategy<T>;
+  /** Adds a second comparison per pair, using the report's expected observation. */
   counterfactualProbe?: CounterfactualProbe<T>;
+  /** {@link Observer.observe} modulates on magnitudes above this. Default: 0. */
   modulationThreshold?: number;
+  /**
+   * Maximum retained reports, and maximum retained observations. Collecting
+   * past it evicts the oldest (FIFO). Default: 256.
+   */
+  capacity?: number;
+  /** Source of {@link Divergence.detectedAt}. Default: `Date.now`. */
+  clock?: () => number;
 }
 
+/**
+ * Collects self-reports and observations, compares them pairwise, and
+ * feeds divergences back as modulation signals.
+ */
 export interface Observer<T> {
+  /** Retain a report, evicting the oldest at capacity. */
   collectReport(report: SelfReport<T>): void;
+  /** Retain an observation, evicting the oldest at capacity. */
   collectObservation(observation: Observation<T>): void;
+  /**
+   * Divergences across every retained report/observation pair. Emits no
+   * modulation and leaves the pairs {@link Observer.observe} has yet to
+   * compare unchanged.
+   */
   detectDivergences(): Divergence<T>[];
+  /** Register a callback for modulation signals; `name` becomes the signal's `target`. */
   registerModulationTarget(name: string, callback: ModulationCallback<T>): void;
+  /**
+   * Compare each retained pair that no earlier `observe()` compared, and
+   * signal every registered target once per divergence above the
+   * modulation threshold. Returns the divergences of those pairs.
+   */
   observe(): Divergence<T>[];
+  /** Snapshot of retained reports, oldest first. */
   reports(): readonly SelfReport<T>[];
+  /** Snapshot of retained observations, oldest first. */
   observations(): readonly Observation<T>[];
 }
 
+/**
+ * Create an {@link Observer}.
+ *
+ * A report pairs with an observation while both are retained, whichever
+ * arrives first. A divergence has magnitude above 0; one with a
+ * counterfactual report carries the source `counterfactual:<source>`.
+ * A signal's adjustment is the magnitude clamped to [-1, 1].
+ */
 export function createObserver<T>(config: ObserverConfig<T>): Observer<T> {
   const reportLog: SelfReport<T>[] = [];
   const observationLog: Observation<T>[] = [];
   const modulationTargets = new Map<string, ModulationCallback<T>>();
   const threshold = config.modulationThreshold ?? 0;
-  let clock = 0;
+  const capacity = config.capacity ?? 256;
+  const clock = config.clock ?? Date.now;
+  const probe = config.counterfactualProbe;
+  // Entries at the tail of each log that observe() has yet to pair.
+  let newReports = 0;
+  let newObservations = 0;
 
-  function detectDivergencesImpl(): Divergence<T>[] {
+  /**
+   * Compare the pairs whose report index is at least `firstNewReport` or
+   * whose observation index is at least `firstNewObservation`.
+   */
+  function detect(
+    firstNewReport: number,
+    firstNewObservation: number
+  ): Divergence<T>[] {
     const divergences: Divergence<T>[] = [];
-    for (const report of reportLog) {
-      for (const observation of observationLog) {
-        const magnitude = config.strategy.compare(report, observation);
-        if (magnitude !== null && magnitude > 0) {
-          divergences.push({
-            report,
-            observation,
-            magnitude,
-            detectedAt: clock++,
-          });
-        }
-      }
-    }
 
-    if (config.counterfactualProbe) {
-      for (const report of reportLog) {
-        const expected =
-          config.counterfactualProbe.expectedObservation(report);
-        const syntheticReport: SelfReport<T> = {
-          content: expected.content,
-          source: `counterfactual:${report.source}`,
-          timestamp: report.timestamp,
-          confidence: report.confidence,
-        };
-        for (const observation of observationLog) {
-          const magnitude = config.strategy.compare(
-            syntheticReport,
-            observation
-          );
+    function pass(toCompared: (report: SelfReport<T>) => SelfReport<T>): void {
+      reportLog.forEach((stored, i) => {
+        const first = i >= firstNewReport ? 0 : firstNewObservation;
+        if (first >= observationLog.length) return;
+        const report = toCompared(stored);
+        for (let j = first; j < observationLog.length; j++) {
+          const observation = observationLog[j];
+          const magnitude = config.strategy.compare(report, observation);
           if (magnitude !== null && magnitude > 0) {
             divergences.push({
-              report: syntheticReport,
+              report,
               observation,
               magnitude,
-              detectedAt: clock++,
+              detectedAt: clock(),
             });
           }
         }
-      }
+      });
+    }
+
+    pass((report) => report);
+    if (probe) {
+      pass((report) => ({
+        content: probe.expectedObservation(report).content,
+        source: `counterfactual:${report.source}`,
+        timestamp: report.timestamp,
+        confidence: report.confidence,
+      }));
     }
 
     return divergences;
@@ -121,12 +161,16 @@ export function createObserver<T>(config: ObserverConfig<T>): Observer<T> {
   return {
     collectReport(report: SelfReport<T>): void {
       reportLog.push(report);
+      if (reportLog.length > capacity) reportLog.shift();
+      newReports = Math.min(newReports + 1, reportLog.length);
     },
     collectObservation(observation: Observation<T>): void {
       observationLog.push(observation);
+      if (observationLog.length > capacity) observationLog.shift();
+      newObservations = Math.min(newObservations + 1, observationLog.length);
     },
     detectDivergences(): Divergence<T>[] {
-      return detectDivergencesImpl();
+      return detect(0, 0);
     },
     registerModulationTarget(
       name: string,
@@ -135,7 +179,12 @@ export function createObserver<T>(config: ObserverConfig<T>): Observer<T> {
       modulationTargets.set(name, callback);
     },
     observe(): Divergence<T>[] {
-      const divergences = detectDivergencesImpl();
+      const divergences = detect(
+        reportLog.length - newReports,
+        observationLog.length - newObservations
+      );
+      newReports = 0;
+      newObservations = 0;
       for (const divergence of divergences) {
         if (divergence.magnitude > threshold) {
           for (const [name, callback] of modulationTargets) {

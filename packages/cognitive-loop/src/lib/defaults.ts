@@ -101,6 +101,12 @@ export function noopPredictiveHierarchy<T>(): PredictiveHierarchy<T> {
         output: input,
       };
     },
+    setPrecision() {
+      /* no-op */
+    },
+    precision() {
+      return 1;
+    },
   };
 }
 
@@ -261,6 +267,11 @@ export function noopRepertoire<T>(): Repertoire<T, T> {
   return {
     get members(): readonly RepertoireMember<T, T>[] {
       return [];
+    },
+    weights: new Map<string, number>(),
+    learningRate: 1,
+    setLearningRate() {
+      /* no-op */
     },
     crossCheck(input: T): CrossCheckResult<T> {
       return { output: input, disagreement: 0, contributors: 0 };

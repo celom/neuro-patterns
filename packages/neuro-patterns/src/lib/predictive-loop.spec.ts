@@ -27,8 +27,8 @@ function createStatefulLayer(bias: number): PredictiveLayer<number> {
     computeError(prediction: number, actual: number): number {
       return actual - prediction;
     },
-    update(error: number): void {
-      currentBias += error * 0.1;
+    update(error: number, precision = 1): void {
+      currentBias += error * 0.1 * precision;
     },
     state(): number {
       return currentBias;
@@ -46,45 +46,21 @@ describe('PredictiveHierarchy', () => {
     expect(second).not.toBe(first);
   });
 
-  it('should reduce error over multiple iterations', () => {
+  it('a multi-layer hierarchy learns to predict its input', () => {
     const hierarchy = createPredictiveHierarchy([
-      createNumericLayer(5),
-      createNumericLayer(-3),
-    ]);
-
-    const target = 10;
-    const firstResult = hierarchy.process(target);
-    for (let i = 0; i < 9; i++) {
-      hierarchy.process(target);
-    }
-    const lastResult = hierarchy.process(target);
-
-    expect(Math.abs(lastResult - target)).toBeLessThan(
-      Math.abs(firstResult - target)
-    );
-  });
-
-  it('should converge closer with more layers processing the same signal', () => {
-    const single = createPredictiveHierarchy([createNumericLayer(5)]);
-    const deep = createPredictiveHierarchy([
       createNumericLayer(2),
       createNumericLayer(-1),
       createNumericLayer(3),
     ]);
 
     const target = 10;
-    const iterations = 20;
-    for (let i = 0; i < iterations; i++) {
-      single.process(target);
-      deep.process(target);
+    const first = hierarchy.process(target);
+    for (let i = 0; i < 400; i++) {
+      hierarchy.process(target);
     }
 
-    const singleError = Math.abs(single.process(target) - target);
-    const deepError = Math.abs(deep.process(target) - target);
-
-    // Both should have reduced error significantly from initial state
-    expect(singleError).toBeLessThan(5);
-    expect(deepError).toBeLessThan(5);
+    expect(first).toBeCloseTo(9.1, 10);
+    expect(hierarchy.process(target)).toBeCloseTo(target, 2);
   });
 
   it('should adapt to a changing input signal', () => {
@@ -105,6 +81,143 @@ describe('PredictiveHierarchy', () => {
     const adaptedError = Math.abs(hierarchy.process(-100) - (-100));
 
     expect(adaptedError).toBeLessThan(firstError);
+  });
+});
+
+describe('top-down predictions, bottom-up errors', () => {
+  it('layer i predicts from the prediction of layer i + 1', () => {
+    // Top (bias -3) predicts from the input: 10 - 3 = 7.
+    // Bottom (bias 5) predicts from the top's prediction: 7 + 5 = 12.
+    const h = createPredictiveHierarchy([
+      createNumericLayer(5),
+      createNumericLayer(-3),
+    ]);
+    const trace = h.processWithTrace(10);
+
+    expect(trace.predictions).toEqual([12, 7]);
+  });
+
+  it('changing the top layer changes the bottom layer prediction and error', () => {
+    const weakTop = createPredictiveHierarchy([
+      createNumericLayer(5),
+      createNumericLayer(1),
+    ]).processWithTrace(10);
+    const strongTop = createPredictiveHierarchy([
+      createNumericLayer(5),
+      createNumericLayer(100),
+    ]).processWithTrace(10);
+
+    expect(weakTop.predictions[0]).toBe(16);
+    expect(weakTop.errors[0]).toBe(-6);
+    expect(strongTop.predictions[0]).toBe(115);
+    expect(strongTop.errors[0]).toBe(-105);
+  });
+
+  it('each layer above the bottom receives the error of the layer below as its actual', () => {
+    // Predictions top-down from input 0: 3, 3 + 2 = 5, 5 + 1 = 6.
+    // Errors bottom-up: 0 - 6 = -6, -6 - 5 = -11, -11 - 3 = -14.
+    const h = createPredictiveHierarchy([
+      createNumericLayer(1),
+      createNumericLayer(2),
+      createNumericLayer(3),
+    ]);
+    const trace = h.processWithTrace(0);
+
+    expect(trace.predictions).toEqual([6, 5, 3]);
+    expect(trace.actuals).toEqual([0, -6, -11]);
+    expect(trace.errors).toEqual([-6, -11, -14]);
+  });
+
+  it('predicts top-down, then computes errors and updates bottom-up, then predicts top-down for the output', () => {
+    const calls: string[] = [];
+    const logged = (name: string): PredictiveLayer<number> => ({
+      predict(context) {
+        calls.push(`predict:${name}`);
+        return context;
+      },
+      computeError(prediction, actual) {
+        calls.push(`error:${name}`);
+        return actual - prediction;
+      },
+      update() {
+        calls.push(`update:${name}`);
+      },
+    });
+    const h = createPredictiveHierarchy([logged('bottom'), logged('top')]);
+
+    h.process(0);
+
+    expect(calls).toEqual([
+      'predict:top',
+      'predict:bottom',
+      'error:bottom',
+      'update:bottom',
+      'error:top',
+      'update:top',
+      'predict:top',
+      'predict:bottom',
+    ]);
+  });
+
+  it('output is the bottom layer prediction after all layers updated', () => {
+    // Sweep on input 10: errors are -2 (bottom) and -9 (top), so the
+    // biases become 5 - 0.2 = 4.8 and -3 - 0.9 = -3.9.
+    // Output: (10 - 3.9) + 4.8 = 10.9.
+    const h = createPredictiveHierarchy([
+      createNumericLayer(5),
+      createNumericLayer(-3),
+    ]);
+    const trace = h.processWithTrace(10);
+
+    expect(trace.errors).toEqual([-2, -9]);
+    expect(trace.output).toBeCloseTo(10.9, 10);
+  });
+});
+
+describe('precision', () => {
+  it('starts at 1 and is passed to every layer update', () => {
+    const received: (number | undefined)[] = [];
+    const recording = (): PredictiveLayer<number> => ({
+      predict: (context) => context,
+      computeError: (prediction, actual) => actual - prediction,
+      update(_error, precision) {
+        received.push(precision);
+      },
+    });
+    const h = createPredictiveHierarchy([recording(), recording()]);
+
+    h.process(0);
+
+    expect(h.precision()).toBe(1);
+    expect(received).toEqual([1, 1]);
+  });
+
+  it('higher precision gives a larger update per sweep', () => {
+    const baseline = createStatefulLayer(10);
+    const precise = createStatefulLayer(10);
+    const a = createPredictiveHierarchy([baseline]);
+    const b = createPredictiveHierarchy([precise]);
+    b.setPrecision(3);
+
+    // Same error (-10) in both; the update is 0.1 * error * precision.
+    const traceA = a.processWithTrace(0);
+    const traceB = b.processWithTrace(0);
+
+    expect(traceA.errors).toEqual(traceB.errors);
+    expect(baseline.state?.()).toBeCloseTo(9, 10);
+    expect(precise.state?.()).toBeCloseTo(7, 10);
+  });
+
+  it('setPrecision works as a detached gain setter', () => {
+    const layer = createStatefulLayer(10);
+    const h = createPredictiveHierarchy([layer]);
+    const setGain: (g: number) => void = h.setPrecision;
+
+    setGain(0.5);
+    h.process(0);
+
+    expect(h.precision()).toBe(0.5);
+    expect(layer.state?.()).toBeCloseTo(9.5, 10);
   });
 });
 

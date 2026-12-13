@@ -3,6 +3,7 @@ import {
   createCounterfactualEngine,
   predictiveLayerAsSimulator,
   errorDrivenGenerator,
+  divergenceDrivenGenerator,
   narrativeBranchGenerator,
   stochasticGenerator,
   absoluteContrast,
@@ -348,6 +349,50 @@ describe('Counterfactual Engine', () => {
     expect(traces[0].marker.arousal).toBeCloseTo(100 * 0.1, 5);
   });
 
+  it('outcomesAsTraces stamps traces from the injected clock', () => {
+    const outcome = (simulatedOutcome: number): CounterfactualOutcome<number> => ({
+      scenario: { actual: 0, interventions: [], hypothetical: simulatedOutcome, source: 'test' },
+      simulatedOutcome,
+      actualOutcome: 0,
+      contrastiveValue: 1,
+    });
+    let calls = 0;
+    const clock = () => {
+      calls++;
+      return 1000;
+    };
+
+    const traces = outcomesAsTraces([outcome(10), outcome(5), outcome(7)], 1, clock);
+
+    expect(traces.map((t) => t.timestamp)).toEqual([1000, 1001, 1002]);
+    expect(calls).toBe(1);
+  });
+
+  it('engine and trace bridge repeat their output for the same inputs', () => {
+    const run = () => {
+      const engine = createCounterfactualEngine({
+        simulator: predictiveLayerAsSimulator(createNumericPredictor(3)),
+        generators: [
+          errorDrivenGenerator<number>((actual, idx) => ({
+            variable: `error-${idx}`,
+            apply: (s) => s + (idx + 1) * 10,
+          })),
+        ],
+        evaluator: absoluteContrast(),
+        maxScenarios: 2,
+      });
+      const outcomes = engine.evaluate(1, contextWithErrors([0.1, 0.9, 0.5]));
+      return outcomesAsTraces(outcomes, 0.01, () => 500);
+    };
+
+    const first = run();
+    expect(first).toEqual([
+      { content: 34, timestamp: 500, marker: { valence: 0, arousal: 0.3, goalRelevance: 0.3 } },
+      { content: 24, timestamp: 501, marker: { valence: 0, arousal: 0.2, goalRelevance: 0.2 } },
+    ]);
+    expect(run()).toEqual(first);
+  });
+
   // 18. Composition: Memory Consolidation traces as simulation substrate
   it('composition: consolidated knowledge informs simulation', () => {
     // Train a predictor (simulating consolidated knowledge)
@@ -391,36 +436,71 @@ describe('Counterfactual Engine', () => {
     expect(outcomes.length).toBe(2);
   });
 
-  // 20. Composition: Observer divergences as error-driven input
-  it('composition: observer divergences drive error-based generation', () => {
-    const sim = predictiveLayerAsSimulator(createNumericPredictor(0));
-    const gen = errorDrivenGenerator<number>(
+  // 20. Composition: Observer divergences drive generation
+  it('divergence-driven generator produces scenarios from the highest-magnitude divergences', () => {
+    const gen = divergenceDrivenGenerator<number>(
       (actual, idx) => ({
         variable: `divergence-${idx}`,
         apply: (s) => s + idx * 10,
-      })
+      }),
+      2
     );
 
-    const ctx: GenerationContext<number> = {
+    const scenarios = gen.generate(42, {
       ...emptyContext(),
-      recentDivergences: [0.2, 0.8, 0.1],
-    };
+      recentErrors: [0.9],
+      recentDivergences: [0.2, 0.8, -0.5, 0.1],
+    });
 
+    expect(scenarios.map((s) => s.interventions[0].variable)).toEqual([
+      'divergence-1',
+      'divergence-2',
+    ]);
+    expect(scenarios.map((s) => s.hypothetical)).toEqual([52, 62]);
+    expect(scenarios.map((s) => s.source)).toEqual([
+      'divergence-driven',
+      'divergence-driven',
+    ]);
+  });
+
+  it('error-driven generator ignores recentDivergences', () => {
+    const gen = errorDrivenGenerator<number>((actual, idx) => ({
+      variable: `error-${idx}`,
+      apply: (s) => s + idx,
+    }));
+
+    const scenarios = gen.generate(42, {
+      ...emptyContext(),
+      recentDivergences: [0.2, 0.8],
+    });
+
+    expect(scenarios).toEqual([]);
+  });
+
+  it('composition: observer divergences reach the engine through recentDivergences', () => {
     const engine = createCounterfactualEngine({
-      simulator: sim,
-      generators: [gen],
+      simulator: predictiveLayerAsSimulator(createNumericPredictor(0)),
+      generators: [
+        divergenceDrivenGenerator<number>((actual, idx) => ({
+          variable: `divergence-${idx}`,
+          apply: (s) => s + (idx + 1) * 10,
+        })),
+      ],
       evaluator: absoluteContrast(),
       maxScenarios: 10,
     });
 
-    // Error-driven generator uses recentErrors; but can also use divergences
-    // if wired through context
-    const ctxWithErrors: GenerationContext<number> = {
-      ...ctx,
-      recentErrors: ctx.recentDivergences,
-    };
-    const outcomes = engine.evaluate(0, ctxWithErrors);
-    expect(outcomes.length).toBeGreaterThan(0);
+    const outcomes = engine.evaluate(0, {
+      ...emptyContext(),
+      recentDivergences: [0.2, 0.8, 0.1],
+    });
+
+    expect(outcomes.map((o) => o.scenario.interventions[0].variable)).toEqual([
+      'divergence-2',
+      'divergence-1',
+      'divergence-0',
+    ]);
+    expect(outcomes.map((o) => o.contrastiveValue)).toEqual([30, 20, 10]);
   });
 
   // 21. Composition: DA modulates exploration breadth
@@ -475,15 +555,22 @@ describe('Counterfactual Engine', () => {
     expect(layer.predict(0)).toBe(5);
   });
 
-  // 23. maxScenarios prevents unbounded generation
-  it('anti-pattern: maxScenarios prevents unbounded generation', () => {
-    const sim = predictiveLayerAsSimulator(createNumericPredictor(0));
-    // 5 generators each producing 10 scenarios = 50 total
+  // 23. maxScenarios bounds returned outcomes; generators bound simulation
+  it('maxScenarios truncates after every scenario is simulated and ranked', () => {
+    let simulations = 0;
+    const sim = {
+      simulate(hypothetical: number): number {
+        simulations++;
+        return hypothetical;
+      },
+    };
+    // 5 generators each producing 10 scenarios = 50 total, offsets 1..50
+    let offset = 0;
     const generators = Array.from({ length: 5 }, () =>
-      stochasticGenerator<number>(
-        (actual) => ({ variable: 'r', apply: (s) => s + 1 }),
-        10
-      )
+      stochasticGenerator<number>(() => {
+        const step = ++offset;
+        return { variable: `r-${step}`, apply: (s) => s + step };
+      }, 10)
     );
 
     const engine = createCounterfactualEngine({
@@ -494,6 +581,12 @@ describe('Counterfactual Engine', () => {
     });
 
     const outcomes = engine.evaluate(0, emptyContext());
-    expect(outcomes.length).toBe(7);
+
+    // 50 scenarios + the actual state
+    expect(simulations).toBe(51);
+    // The 7 returned are the highest-contrast of all 50, generated last
+    expect(outcomes.map((o) => o.contrastiveValue)).toEqual([
+      50, 49, 48, 47, 46, 45, 44,
+    ]);
   });
 });

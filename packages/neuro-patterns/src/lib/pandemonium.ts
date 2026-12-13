@@ -23,8 +23,23 @@ export interface Demon<I, O> {
  * and may redistribute their strengths.
  */
 export interface InhibitionStrategy<O> {
-  /** Given all bids, return the surviving subset (possibly with modified strengths). */
+  /**
+   * Return the surviving bids. Survivors are identified by reference:
+   * return the objects received. `select` owns them and may assign
+   * their `strength`; the {@link Pandemonium} passes copies of the raw bids.
+   */
   select(bids: Bid<O>[]): Bid<O>[];
+}
+
+/** A softmax {@link InhibitionStrategy} with a runtime-adjustable temperature. */
+export interface SoftmaxStrategy<O> extends InhibitionStrategy<O> {
+  /** Current temperature. */
+  readonly temperature: number;
+  /**
+   * Set the temperature. Takes effect on the next `select`.
+   * Has the `setTemp` shape of `dopamineToPandemoniumTemperature`.
+   */
+  setTemperature: (t: number) => void;
 }
 
 /**
@@ -33,11 +48,17 @@ export interface InhibitionStrategy<O> {
  * Downstream patterns (Observer, Narrative Self, Dial) may.
  */
 export interface CompetitionTrace<O> {
-  /** All demon bids before inhibition (striatal activation field). */
+  /** All demon bids before inhibition, in demon order (striatal activation field). */
   rawBids: Bid<O>[];
-  /** Bids that survived the inhibition strategy (post-pallidal release). */
+  /**
+   * Bids that survived the inhibition strategy, with the strengths it
+   * assigned (post-pallidal release).
+   */
   selected: Bid<O>[];
-  /** Bids eliminated by inhibition. Empty for softmax (all survive). */
+  /**
+   * The raw bids that did not survive, in demon order. With `selected`
+   * it partitions `rawBids` by demon. Empty for softmax (all survive).
+   */
   suppressed: Bid<O>[];
 }
 
@@ -86,24 +107,35 @@ export function topK<O>(k: number): InhibitionStrategy<O> {
 }
 
 /**
- * Strategy that keeps all bids but redistributes their strengths into a
- * probability distribution via the softmax function.
+ * Strategy that keeps all bids and assigns them, in place, strengths
+ * forming a probability distribution via the softmax function.
  *
- * @param temperature - Controls sharpness: lower values concentrate
- *   probability on the strongest bid; higher values flatten the distribution.
+ * @param temperature - Initial temperature. Controls sharpness: lower
+ *   values concentrate probability on the strongest bid; higher values
+ *   flatten the distribution.
  */
-export function softmax<O>(temperature: number): InhibitionStrategy<O> {
+export function softmax<O>(temperature: number): SoftmaxStrategy<O> {
+  let current = temperature;
+
   return {
     select(bids: Bid<O>[]): Bid<O>[] {
       if (bids.length === 0) return [];
-      const scaled = bids.map((b) => b.strength / temperature);
+      const scaled = bids.map((b) => b.strength / current);
       const maxScaled = Math.max(...scaled);
       const exps = scaled.map((s) => Math.exp(s - maxScaled));
       const sum = exps.reduce((a, b) => a + b, 0);
-      return bids.map((bid, i) => ({
-        output: bid.output,
-        strength: exps[i] / sum,
-      }));
+      bids.forEach((bid, i) => {
+        bid.strength = exps[i] / sum;
+      });
+      return bids;
+    },
+
+    get temperature() {
+      return current;
+    },
+
+    setTemperature(t: number): void {
+      current = t;
     },
   };
 }
@@ -121,9 +153,10 @@ export function createPandemonium<I, O>(
 ): Pandemonium<I, O> {
   function competeWithTrace(input: I): CompetitionTrace<O> {
     const rawBids = demons.map((d) => d.evaluate(input));
-    const selected = strategy.select(rawBids);
-    const selectedOutputs = new Set(selected.map((b) => b.output));
-    const suppressed = rawBids.filter((b) => !selectedOutputs.has(b.output));
+    const candidates = rawBids.map((b) => ({ ...b }));
+    const selected = strategy.select(candidates);
+    const survivors = new Set(selected);
+    const suppressed = rawBids.filter((_, i) => !survivors.has(candidates[i]));
     return { rawBids, selected, suppressed };
   }
 

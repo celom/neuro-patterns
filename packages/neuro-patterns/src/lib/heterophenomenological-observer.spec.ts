@@ -476,8 +476,160 @@ describe('Heterophenomenological Observer', () => {
       expect(observer.reports()[0].content).toBe(42);
       expect(observer.observations()).toHaveLength(1);
       expect(observer.observations()[0].content).toBe(100);
-      // Signals DID fire — proving observe() ran real work
-      expect(signals.length).toBeGreaterThan(0);
+      // The one pair signalled once: |42 - 100| clamped to 1
+      expect(signals).toEqual([1]);
+    });
+  });
+
+  describe('repeated observe cycles', () => {
+    it('signals a report/observation pair once across repeated observe() calls', () => {
+      const observer = createObserver<number>({
+        strategy: absoluteDivergence(10),
+      });
+      const signalled: number[] = [];
+      observer.registerModulationTarget('target', {
+        onModulation(signal) {
+          signalled.push(signal.divergence.magnitude);
+        },
+      });
+
+      observer.collectReport({ content: 100, source: 'system', timestamp: 0, confidence: 1 });
+      observer.collectObservation({ content: 50, probe: 'probe', timestamp: 0 });
+
+      const perCall = [observer.observe(), observer.observe(), observer.observe()];
+
+      expect(signalled).toEqual([50]);
+      expect(perCall.map((divergences) => divergences.length)).toEqual([1, 0, 0]);
+    });
+
+    it('pairs a late observation with a retained earlier report', () => {
+      const observer = createObserver<number>({
+        strategy: absoluteDivergence(10),
+      });
+      const signalled: Array<[number, number]> = [];
+      observer.registerModulationTarget('target', {
+        onModulation({ divergence }) {
+          signalled.push([divergence.report.content, divergence.observation.content]);
+        },
+      });
+
+      observer.collectReport({ content: 100, source: 'system', timestamp: 0, confidence: 1 });
+      expect(observer.observe()).toEqual([]);
+
+      observer.collectObservation({ content: 50, probe: 'probe', timestamp: 1 });
+      observer.observe();
+      observer.collectObservation({ content: 70, probe: 'probe', timestamp: 2 });
+      observer.observe();
+      observer.observe();
+
+      expect(signalled).toEqual([
+        [100, 50],
+        [100, 70],
+      ]);
+    });
+
+    it('signals a counterfactual divergence once', () => {
+      const observer = createObserver<number>({
+        strategy: absoluteDivergence(10),
+        counterfactualProbe: {
+          expectedObservation(report) {
+            return { content: report.content * 2, probe: 'counterfactual', timestamp: report.timestamp };
+          },
+        },
+      });
+      const sources: string[] = [];
+      observer.registerModulationTarget('target', {
+        onModulation({ divergence }) {
+          sources.push(divergence.report.source);
+        },
+      });
+
+      observer.collectReport({ content: 50, source: 'system', timestamp: 0, confidence: 1 });
+      observer.collectObservation({ content: 50, probe: 'probe', timestamp: 0 });
+      observer.observe();
+      observer.observe();
+
+      expect(sources).toEqual(['counterfactual:system']);
+    });
+
+    it('detectDivergences() covers every retained pair after observe()', () => {
+      const observer = createObserver<number>({
+        strategy: absoluteDivergence(10),
+      });
+      const signalled: number[] = [];
+      observer.registerModulationTarget('target', {
+        onModulation(signal) {
+          signalled.push(signal.divergence.magnitude);
+        },
+      });
+
+      observer.collectReport({ content: 100, source: 'system', timestamp: 0, confidence: 1 });
+      observer.collectObservation({ content: 50, probe: 'probe', timestamp: 0 });
+      observer.observe();
+      observer.collectObservation({ content: 70, probe: 'probe', timestamp: 1 });
+
+      expect(observer.detectDivergences().map((d) => d.magnitude)).toEqual([50, 30]);
+      // detectDivergences() left the new pair for observe()
+      expect(observer.observe().map((d) => d.magnitude)).toEqual([30]);
+      expect(signalled).toEqual([50, 30]);
+    });
+  });
+
+  describe('bounded history', () => {
+    it('retains the newest `capacity` reports and observations', () => {
+      const observer = createObserver<number>({
+        strategy: absoluteDivergence(10),
+        capacity: 3,
+      });
+
+      for (let i = 0; i < 5; i++) {
+        observer.collectReport({ content: i, source: 'system', timestamp: i, confidence: 1 });
+        observer.collectObservation({ content: i * 10, probe: 'probe', timestamp: i });
+        observer.observe();
+      }
+
+      expect(observer.reports().map((r) => r.content)).toEqual([2, 3, 4]);
+      expect(observer.observations().map((o) => o.content)).toEqual([20, 30, 40]);
+    });
+
+    it('stops pairing an evicted report', () => {
+      const observer = createObserver<number>({
+        strategy: absoluteDivergence(10),
+        capacity: 1,
+      });
+
+      observer.collectReport({ content: 100, source: 'system', timestamp: 0, confidence: 1 });
+      observer.collectReport({ content: 60, source: 'system', timestamp: 0, confidence: 1 });
+      observer.collectObservation({ content: 50, probe: 'probe', timestamp: 0 });
+
+      expect(observer.observe().map((d) => d.report.content)).toEqual([60]);
+    });
+
+    it('defaults capacity to 256', () => {
+      const observer = createObserver<number>({
+        strategy: absoluteDivergence(10),
+      });
+
+      for (let i = 0; i < 300; i++) {
+        observer.collectReport({ content: i, source: 'system', timestamp: i, confidence: 1 });
+      }
+
+      expect(observer.reports()).toHaveLength(256);
+      expect(observer.reports()[0].content).toBe(44);
+    });
+  });
+
+  describe('time base', () => {
+    it('stamps detectedAt from the injected clock', () => {
+      const observer = createObserver<number>({
+        strategy: absoluteDivergence(10),
+        clock: () => 1234,
+      });
+
+      observer.collectReport({ content: 100, source: 'system', timestamp: 1230, confidence: 1 });
+      observer.collectObservation({ content: 50, probe: 'probe', timestamp: 1231 });
+
+      expect(observer.observe().map((d) => d.detectedAt)).toEqual([1234]);
     });
   });
 });

@@ -5,11 +5,10 @@
 /**
  * Multi-dimensional appraisal signal that tags each trace.
  *
- * Replaces the scalar `priority` field. The three axes are
- * semi-independent, following Damasio's somatic marker framework:
- * a single scalar cannot distinguish a near-miss loss (high arousal,
- * negative valence) from an unexpected gain (high arousal, positive
- * valence), yet both should consolidate differently.
+ * The three axes are semi-independent, following Damasio's somatic
+ * marker framework: a near-miss loss (high arousal, negative valence)
+ * and an unexpected gain (high arousal, positive valence) consolidate
+ * differently, and a single scalar cannot tell them apart.
  */
 export interface SomaticMarker {
   /** [-1, 1] Approach (+) vs avoid (-). Maps to amygdala BLA circuits. */
@@ -21,11 +20,8 @@ export interface SomaticMarker {
 }
 
 /**
- * Convert a legacy scalar priority to a {@link SomaticMarker}.
- *
- * This is the unique backward-compatible embedding: scalar priority
- * mapped to arousal and goalRelevance (the two axes it conflated),
- * with neutral valence (no approach/avoid information was available).
+ * Expand a scalar priority into a {@link SomaticMarker}: arousal and
+ * goalRelevance take the scalar, valence is neutral.
  */
 export function toSomaticMarker(priority: number): SomaticMarker {
   return { valence: 0, arousal: priority, goalRelevance: priority };
@@ -46,7 +42,7 @@ export function toSomaticMarker(priority: number): SomaticMarker {
 export interface Trace<T> {
   /** The recorded state or transition. */
   content: T;
-  /** Monotonic encoding timestamp (buffer-local clock). */
+  /** Encoding timestamp, in the units of the buffer's clock. */
   timestamp: number;
   /** Structured somatic marker — appraisal context for consolidation. */
   marker: SomaticMarker;
@@ -67,7 +63,8 @@ export interface Trace<T> {
 export interface ExperienceBuffer<T> {
   /**
    * Store a new trace. Evicts the oldest trace if at capacity.
-   * Accepts either a {@link SomaticMarker} or a legacy scalar priority.
+   * A scalar `marker` is shorthand for {@link toSomaticMarker}.
+   * Default: scalar 1.
    */
   encode(content: T, marker?: SomaticMarker | number): void;
   /** Current number of stored traces. */
@@ -110,8 +107,13 @@ export interface ReplayStrategy<T> {
  * corresponding transformation indefinitely (or until revised).
  */
 export interface ConsolidationTarget<T> {
-  /** Integrate a batch of replayed traces into durable knowledge. */
-  consolidate(batch: Trace<T>[]): void;
+  /**
+   * Integrate a batch of replayed traces into durable knowledge.
+   *
+   * @param depth - Consolidation depth in [0, 1], supplied by
+   *   {@link createGatedTarget}. Undefined for an ungated target.
+   */
+  consolidate(batch: Trace<T>[], depth?: number): void;
 }
 
 // ---------------------------------------------------------------------------
@@ -145,18 +147,22 @@ export interface ConsolidationLoop<T> {
  * Create a bounded {@link ExperienceBuffer} with FIFO eviction.
  *
  * @param capacity - Maximum number of traces. Must be positive.
+ * @param clock - Source of trace timestamps. Default: a buffer-local
+ *   counter that advances by 1 per encoded trace.
  */
 export function createExperienceBuffer<T>(
-  capacity: number
+  capacity: number,
+  clock?: () => number
 ): ExperienceBuffer<T> {
   const store: Trace<T>[] = [];
-  let clock = 0;
+  let count = 0;
+  const now = clock ?? (() => count++);
 
   return {
     encode(content: T, marker: SomaticMarker | number = 1): void {
       const resolved: SomaticMarker =
         typeof marker === 'number' ? toSomaticMarker(marker) : marker;
-      store.push({ content, timestamp: clock++, marker: resolved });
+      store.push({ content, timestamp: now(), marker: resolved });
       while (store.length > capacity) {
         store.shift();
       }
@@ -186,14 +192,18 @@ export function createExperienceBuffer<T>(
  * experience replay in DQN (Mnih et al. 2015).
  *
  * @param batchSize - Maximum number of traces to sample.
+ * @param random - Source of uniform values in [0, 1). Default: `Math.random`.
  */
-export function uniformReplay<T>(batchSize: number): ReplayStrategy<T> {
+export function uniformReplay<T>(
+  batchSize: number,
+  random: () => number = Math.random
+): ReplayStrategy<T> {
   return {
     select(traces: readonly Trace<T>[]): Trace<T>[] {
       if (traces.length <= batchSize) return [...traces];
       const shuffled = [...traces];
       for (let i = shuffled.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
+        const j = Math.floor(random() * (i + 1));
         [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
       }
       return shuffled.slice(0, batchSize);
@@ -235,6 +245,56 @@ export function sequentialReplay<T>(batchSize: number): ReplayStrategy<T> {
   };
 }
 
+/**
+ * A {@link ReplayStrategy} restricted to a temporal window.
+ */
+export interface WindowedReplayStrategy<T> extends ReplayStrategy<T> {
+  /** Current temporal window, in trace timestamp units. */
+  readonly temporalWindow: number;
+  /**
+   * Set the temporal window. Takes effect on the next `select`.
+   * Has the `setWindow` shape of `serotoninToTemporalWindow`.
+   */
+  setTemporalWindow: (w: number) => void;
+}
+
+/**
+ * Restrict a replay strategy to a temporal window: only traces whose
+ * timestamp is within `temporalWindow` units of the newest trace are
+ * eligible for `inner`. A wide window gives long-horizon consolidation;
+ * a narrow one, recent-only.
+ *
+ * @param inner - Strategy that selects among the eligible traces.
+ * @param temporalWindow - Initial window. Default: `Infinity` (every
+ *   trace eligible).
+ */
+export function windowedReplay<T>(
+  inner: ReplayStrategy<T>,
+  temporalWindow = Infinity
+): WindowedReplayStrategy<T> {
+  let current = temporalWindow;
+
+  return {
+    select(traces: readonly Trace<T>[]): Trace<T>[] {
+      const newest = traces.reduce(
+        (max, t) => Math.max(max, t.timestamp),
+        -Infinity
+      );
+      return inner.select(
+        traces.filter((t) => t.timestamp >= newest - current)
+      );
+    },
+
+    get temporalWindow() {
+      return current;
+    },
+
+    setTemporalWindow(w: number): void {
+      current = w;
+    },
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Factory: ConsolidationLoop
 // ---------------------------------------------------------------------------
@@ -243,10 +303,11 @@ export function sequentialReplay<T>(batchSize: number): ReplayStrategy<T> {
  * Create a {@link ConsolidationLoop} that wires together a buffer,
  * replay strategy, and consolidation target.
  *
- * Each call to {@link ConsolidationLoop.cycle} samples traces from the
+ * Each call to {@link ConsolidationLoop.cycle} selects traces from the
  * buffer using the strategy and presents the full traces (including
- * somatic markers) to the target for slow integration. If the buffer
- * is empty, no consolidation occurs.
+ * somatic markers) to the target for slow integration. Selected traces
+ * stay in the buffer, so later cycles can replay them. If the strategy
+ * selects nothing, no consolidation occurs.
  *
  * @param buffer - The fast-write experience buffer.
  * @param strategy - How to select traces for replay.
@@ -280,8 +341,8 @@ export function createConsolidationLoop<T>(
  * or any other durable store. The only contract: save/load are
  * symmetric (load returns what was last saved, or null).
  *
- * Uses `save`/`load` rather than `write`/`read` for substrate
- * neutrality — not all backends have file-like access patterns.
+ * `save`/`load` are substrate-neutral names: some backends have no
+ * file-like access pattern.
  */
 export interface StorageBackend<S> {
   /** Persist consolidated state. */
@@ -301,8 +362,9 @@ export interface StorageBackend<S> {
  * returns null, starts from a cold null state — the constructor's
  * identity does not depend on successful hydration.
  *
- * On each `consolidate()`, calls `reduce(batch, current, depth)` to
- * produce a new consolidated state, then saves it to the backend.
+ * On each `consolidate(batch, depth)`, calls
+ * `reduce(batch, current, depth)` to produce a new consolidated state,
+ * then saves it to the backend.
  *
  * Returns both the target and the hydrated state, so the topology
  * builder can wire the initial state into other components (e.g.,
@@ -328,8 +390,9 @@ export interface StorageBackend<S> {
  * older consolidated state should lose weight relative to new evidence.
  *
  * @param reduce - Compress a batch of traces with current state into new state.
- *   The optional `depth` parameter (0-1) is passed through from a
- *   {@link ConsolidationGate} when wrapped by {@link createGatedTarget}.
+ *   `depth` is the {@link ConsolidationGate} depth in [0, 1] when the
+ *   target is wrapped by {@link createGatedTarget}, undefined otherwise.
+ *   Use it to modulate compression: shallow vs deep consolidation.
  * @param backend - The durable storage backend.
  */
 export function createDurableTarget<T, S>(
@@ -347,8 +410,8 @@ export function createDurableTarget<T, S>(
   const hydrated = current;
 
   const target: ConsolidationTarget<T> = {
-    consolidate(batch: Trace<T>[]): void {
-      current = reduce(batch, current);
+    consolidate(batch: Trace<T>[], depth?: number): void {
+      current = reduce(batch, current, depth);
       backend.save(current);
     },
   };
@@ -380,8 +443,8 @@ export interface ConsolidationGate {
    * - ~0.3-0.5: Shallow consolidation (quiet waking, light NREM).
    * - ~0.8-1.0: Deep consolidation (slow-wave sleep).
    *
-   * The depth value is passed through to the `reduce` function so
-   * it can modulate its own compression behavior.
+   * {@link createGatedTarget} passes the depth to the inner target on
+   * flush; {@link createDurableTarget} passes it to `reduce`.
    */
   depth(state: Record<string, { tonic: number; phasic: number; effective: number }>): number;
 }
@@ -392,9 +455,8 @@ export interface ConsolidationGate {
 
 /**
  * Determines which traces to evict from the hot buffer when it
- * exceeds capacity. Follows the same injectable pattern as
- * {@link ReplayStrategy} — the eviction policy is a first-class,
- * replaceable component, not a hardcoded editorial decision.
+ * exceeds capacity. Injectable, like {@link ReplayStrategy}: the
+ * eviction policy is a first-class, replaceable component.
  */
 export interface EvictionStrategy<T> {
   /** Evict traces to bring buffer within capacity. Returns the surviving traces. */
@@ -428,13 +490,15 @@ export function arousalEviction<T>(): EvictionStrategy<T> {
  * When the gate depth is below `threshold`, incoming traces accumulate
  * in a bounded hot buffer. When depth meets or exceeds `threshold`,
  * the hot buffer plus the current batch flush together to the inner
- * target, with the depth value passed through to the reduce function.
+ * target as `inner.consolidate(batch, depth)`.
+ *
+ * The hot buffer holds each trace once, by object reference: a trace
+ * replayed on several cycles while the gate is closed flushes once.
  *
  * The hot buffer uses an injectable {@link EvictionStrategy} (default:
  * {@link arousalEviction}) when it exceeds `hotCapacity`.
  *
- * Gate evaluation happens on each `consolidate()` call (batch arrival).
- * Autonomous flush-on-state-change is a future enhancement.
+ * The gate is evaluated on each `consolidate()` call.
  *
  * @param inner - The underlying consolidation target.
  * @param gate - Pure function of modulator state → depth.
@@ -459,22 +523,15 @@ export function createGatedTarget<T>(
   return {
     consolidate(batch: Trace<T>[]): void {
       const d = gate.depth(dialState());
+      const combined = [...new Set([...hotBuffer, ...batch])];
       if (d >= threshold) {
-        // Flush hot buffer + current batch to inner target
-        const combined = [...hotBuffer, ...batch];
         hotBuffer = [];
         if (combined.length > 0) {
-          inner.consolidate(combined);
+          inner.consolidate(combined, d);
         }
       } else {
-        // Accumulate in hot buffer with eviction
-        hotBuffer.push(...batch);
-        hotBuffer = eviction.evict(hotBuffer, hotCapacity);
+        hotBuffer = eviction.evict(combined, hotCapacity);
       }
     },
   };
 }
-
-// ---------------------------------------------------------------------------
-// Pattern descriptor
-// ---------------------------------------------------------------------------

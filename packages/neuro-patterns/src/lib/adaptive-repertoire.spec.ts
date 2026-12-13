@@ -10,14 +10,16 @@ import {
   hebbianDiversity,
   createHomeostaticRegulator,
   memberAsDemon,
+  repertoireAsDemons,
 } from './adaptive-repertoire.js';
+import { acetylcholineToLearningRate } from './neuromodulatory-dial.js';
 import { createPandemonium, winnerTakeAll } from './pandemonium.js';
 
 /** Helper: create a simple numeric member with fixed output and weight. */
 function fixedMember(
   id: string,
   output: number,
-  weight: number
+  weight: number,
 ): RepertoireMember<number, number> {
   return {
     id,
@@ -49,10 +51,7 @@ describe('Adaptive Repertoire', () => {
 
     it('weights bias the aggregate toward high-weight members', () => {
       const repertoire = createRepertoire({
-        members: [
-          fixedMember('strong', 100, 9),
-          fixedMember('weak', 0, 1),
-        ],
+        members: [fixedMember('strong', 100, 9), fixedMember('weak', 0, 1)],
         aggregator: weightedAverageCrossCheck(),
       });
 
@@ -77,10 +76,7 @@ describe('Adaptive Repertoire', () => {
 
     it('excludes zero-weight members from aggregation', () => {
       const repertoire = createRepertoire({
-        members: [
-          fixedMember('active', 50, 1),
-          fixedMember('pruned', 999, 0),
-        ],
+        members: [fixedMember('active', 50, 1), fixedMember('pruned', 999, 0)],
         aggregator: weightedAverageCrossCheck(),
       });
 
@@ -95,7 +91,7 @@ describe('Adaptive Repertoire', () => {
     function categoricalMember(
       id: string,
       output: string,
-      weight: number
+      weight: number,
     ): RepertoireMember<string, string> {
       return {
         id,
@@ -163,17 +159,17 @@ describe('Adaptive Repertoire', () => {
       });
 
       const contributions = [
-        { output: 10, weight: 1, memberId: 'close' },
-        { output: 50, weight: 1, memberId: 'far' },
+        { output: 10, weight: 0.5, memberId: 'close' },
+        { output: 50, weight: 0.5, memberId: 'far' },
       ];
 
-      // Input is 10 — 'close' should be potentiated more than 'far'
+      // Input is 10: 'close' co-activates at 1, 'far' at 0.2
       const updated = diversity.update(10, contributions);
       const closeWeight = updated.find((c) => c.memberId === 'close')!.weight;
       const farWeight = updated.find((c) => c.memberId === 'far')!.weight;
 
-      expect(closeWeight).toBeGreaterThan(1);
-      expect(closeWeight).toBeGreaterThan(farWeight);
+      expect(closeWeight).toBeCloseTo(0.5 + 0.1 * (1 - 0.5));
+      expect(farWeight).toBeCloseTo(0.5 + 0.1 * (0.2 - 0.5));
     });
 
     it('depresses members whose output anti-correlates with input', () => {
@@ -211,11 +207,137 @@ describe('Adaptive Repertoire', () => {
 
       const matched = contributions.find((c) => c.memberId === 'matched')!;
       const mismatched = contributions.find(
-        (c) => c.memberId === 'mismatched'
+        (c) => c.memberId === 'mismatched',
       )!;
 
       // Matched member should have significantly higher weight
       expect(matched.weight).toBeGreaterThan(mismatched.weight * 2);
+    });
+
+    it("a member's own weight is the LTP/LTD crossover", () => {
+      const diversity = hebbianDiversity<number>({
+        potentiationRate: 0.2,
+        depressionRate: 0.05,
+        coactivation: numericCoactivation,
+      });
+
+      // Same co-activation (output 20, input 10 → 0.8) on both sides of it
+      const updated = diversity.update(10, [
+        { output: 20, weight: 0.5, memberId: 'below' },
+        { output: 20, weight: 1.2, memberId: 'above' },
+        { output: 20, weight: 0.8, memberId: 'at' },
+      ]);
+
+      expect(updated[0].weight).toBeCloseTo(0.5 + 0.2 * (0.8 - 0.5));
+      expect(updated[1].weight).toBeCloseTo(1.2 + 0.05 * (0.8 - 1.2));
+      expect(updated[2].weight).toBeCloseTo(0.8);
+    });
+
+    it('bounds growth under sustained co-activation without a regulator', () => {
+      const diversity = hebbianDiversity<number>({
+        potentiationRate: 0.1,
+        depressionRate: 0.1,
+        coactivation: numericCoactivation,
+      });
+
+      const expose = (cycles: number): number[] => {
+        let contributions: Contribution<number>[] = [
+          { output: 10, weight: 0.2, memberId: 'matched' },
+          { output: 35, weight: 3, memberId: 'mismatched' },
+        ];
+        for (let i = 0; i < cycles; i++) {
+          contributions = diversity.update(10, contributions);
+        }
+        return contributions.map((c) => c.weight);
+      };
+
+      // Each weight settles at the member's co-activation: 1 and 0.5
+      const settled = expose(500);
+      expect(settled[0]).toBeCloseTo(1);
+      expect(settled[1]).toBeCloseTo(0.5);
+      expect(expose(1000)[0]).toBeCloseTo(settled[0]);
+    });
+  });
+
+  describe('sustained input keeps co-active members plural', () => {
+    const outputs = { a: 1, b: 0.8, c: 0.6, d: -1, e: -0.7 };
+    const population = () =>
+      Object.entries(outputs).map(([id, output]) =>
+        fixedMember(id, output, 0.5),
+      );
+    const hebbian = () =>
+      hebbianDiversity<number>({
+        potentiationRate: 0.2,
+        depressionRate: 0.2,
+        coactivation: (output, input) => output * input,
+      });
+    const weightsAfter = (
+      repertoire: ReturnType<typeof createRepertoire<number, number>>,
+      cycles: number,
+    ): number[] => {
+      for (let cycle = 0; cycle < cycles; cycle++) repertoire.crossCheck(1);
+      return Object.keys(outputs).map((id) => repertoire.weights.get(id) ?? -1);
+    };
+
+    it('without a regulator: agreeing members settle at their co-activation, opposing members at 0', () => {
+      const repertoire = createRepertoire({
+        members: population(),
+        diversity: hebbian(),
+        aggregator: weightedAverageCrossCheck(),
+      });
+
+      const [a, b, c, d, e] = weightsAfter(repertoire, 500);
+
+      expect(a).toBeCloseTo(1);
+      expect(b).toBeCloseTo(0.8);
+      expect(c).toBeCloseTo(0.6);
+      expect(d).toBe(0);
+      expect(e).toBe(0);
+      expect(repertoire.crossCheck(1).contributors).toBe(3);
+    });
+
+    it('with a regulator: agreeing members share the budget in proportion to co-activation', () => {
+      const repertoire = createRepertoire({
+        members: population(),
+        diversity: hebbian(),
+        regulator: createHomeostaticRegulator<number>({
+          totalWeightBudget: 2.5,
+          minimumWeight: 0.01,
+          decayRate: 0.99,
+        }),
+        aggregator: weightedAverageCrossCheck(),
+      });
+
+      const [a, b, c, d, e] = weightsAfter(repertoire, 500);
+
+      // Budget 2.5 split 1 : 0.8 : 0.6
+      expect(a).toBeCloseTo(2.5 / 2.4);
+      expect(b).toBeCloseTo((2.5 * 0.8) / 2.4);
+      expect(c).toBeCloseTo((2.5 * 0.6) / 2.4);
+      expect(d).toBe(0);
+      expect(e).toBe(0);
+      expect(repertoire.crossCheck(1).contributors).toBe(3);
+    });
+
+    it('varied input: members of both signs hold weight after their input', () => {
+      const repertoire = createRepertoire({
+        members: population(),
+        diversity: hebbian(),
+        aggregator: weightedAverageCrossCheck(),
+      });
+      const holders = () =>
+        Object.keys(outputs).filter(
+          (id) => (repertoire.weights.get(id) ?? 0) > 0.1,
+        );
+
+      // Inputs alternate in blocks of 5 between +1 and -1
+      for (let cycle = 0; cycle < 100; cycle++) {
+        repertoire.crossCheck(cycle % 10 < 5 ? 1 : -1);
+      }
+      expect(holders()).toEqual(['d', 'e']);
+
+      for (let cycle = 0; cycle < 5; cycle++) repertoire.crossCheck(1);
+      expect(holders()).toEqual(['a', 'b', 'c']);
     });
   });
 
@@ -283,6 +405,27 @@ describe('Adaptive Repertoire', () => {
       expect(growing.weight).toBeGreaterThan(stagnant.weight);
     });
 
+    it("a member's first cycle sets its baseline without decay", () => {
+      const regulator = createHomeostaticRegulator<number>({
+        totalWeightBudget: 10,
+        minimumWeight: 0,
+        decayRate: 0.5,
+      });
+
+      // Cycle 1: 'established' alone → normalized to the budget (10)
+      regulator.regulate([{ output: 1, weight: 5, memberId: 'established' }]);
+
+      // Cycle 2: 'established' rose above 10; 'newcomer' is seen for the
+      // first time. Neither decays, so equal inputs stay equal.
+      const regulated = regulator.regulate([
+        { output: 1, weight: 20, memberId: 'established' },
+        { output: 2, weight: 20, memberId: 'newcomer' },
+      ]);
+
+      expect(regulated[0].weight).toBeCloseTo(5);
+      expect(regulated[1].weight).toBeCloseTo(5);
+    });
+
     it('prevents runaway excitation through budget constraint', () => {
       const regulator = createHomeostaticRegulator<number>({
         totalWeightBudget: 10,
@@ -325,7 +468,7 @@ describe('Adaptive Repertoire', () => {
 
       // Each member's individual error
       const individualErrors = members.map((m) =>
-        Math.abs(m.contribute(0).output - trueValue)
+        Math.abs(m.contribute(0).output - trueValue),
       );
 
       // Aggregate error should be less than the average individual error
@@ -358,11 +501,9 @@ describe('Adaptive Repertoire', () => {
       });
 
       const correlatedError = Math.abs(
-        correlated.crossCheck(0).output - trueValue
+        correlated.crossCheck(0).output - trueValue,
       );
-      const diverseError = Math.abs(
-        diverse.crossCheck(0).output - trueValue
-      );
+      const diverseError = Math.abs(diverse.crossCheck(0).output - trueValue);
 
       expect(diverseError).toBeLessThan(correlatedError);
     });
@@ -400,16 +541,229 @@ describe('Adaptive Repertoire', () => {
 
     it('without diversity strategy, equal-weight members produce naive average', () => {
       const repertoire = createRepertoire({
-        members: [
-          fixedMember('close', 12, 1),
-          fixedMember('far', 45, 1),
-        ],
+        members: [fixedMember('close', 12, 1), fixedMember('far', 45, 1)],
         aggregator: weightedAverageCrossCheck(),
       });
 
       const result = repertoire.crossCheck(10);
       // No diversity strategy → weights unchanged → simple average
       expect(result.output).toBeCloseTo(28.5);
+    });
+  });
+
+  describe('weights persist across cycles', () => {
+    const coactivation = (output: number, input: number): number =>
+      1 - Math.abs(output - input) / 50;
+    const hebbian = () =>
+      hebbianDiversity<number>({
+        potentiationRate: 0.1,
+        depressionRate: 0.1,
+        coactivation,
+      });
+    const pair = () => [
+      fixedMember('matched', 10, 0.5),
+      fixedMember('mismatched', 40, 0.5),
+    ];
+
+    it('seeds weights from the members on the first cycle', () => {
+      const repertoire = createRepertoire({
+        members: [fixedMember('strong', 100, 9), fixedMember('weak', 0, 1)],
+        aggregator: weightedAverageCrossCheck(),
+      });
+
+      expect(repertoire.weights.size).toBe(0);
+      repertoire.crossCheck(0);
+
+      expect([...repertoire.weights]).toEqual([
+        ['strong', 9],
+        ['weak', 1],
+      ]);
+    });
+
+    it('Hebbian learning compounds over successive cycles', () => {
+      const repertoire = createRepertoire({
+        members: pair(),
+        diversity: hebbian(),
+        aggregator: weightedAverageCrossCheck(),
+      });
+
+      const history: number[][] = [];
+      const outputs: number[] = [];
+      for (let cycle = 0; cycle < 3; cycle++) {
+        outputs.push(repertoire.crossCheck(10).output);
+        history.push([
+          repertoire.weights.get('matched')!,
+          repertoire.weights.get('mismatched')!,
+        ]);
+      }
+
+      // Each cycle starts from the previous cycle's weights: the result
+      // equals the Hebbian update applied three times in a row.
+      const diversity = hebbian();
+      let expected: Contribution<number>[] = [
+        { output: 10, weight: 0.5, memberId: 'matched' },
+        { output: 40, weight: 0.5, memberId: 'mismatched' },
+      ];
+      for (const [matched, mismatched] of history) {
+        expected = diversity.update(10, expected);
+        expect(matched).toBeCloseTo(expected[0].weight, 10);
+        expect(mismatched).toBeCloseTo(expected[1].weight, 10);
+      }
+
+      // 'matched' keeps strengthening, 'mismatched' keeps weakening, and
+      // the aggregate moves toward the matched member's output (10).
+      expect(history[1][0]).toBeGreaterThan(history[0][0]);
+      expect(history[2][0]).toBeGreaterThan(history[1][0]);
+      expect(history[1][1]).toBeLessThan(history[0][1]);
+      expect(history[2][1]).toBeLessThan(history[1][1]);
+      expect(outputs[1]).toBeLessThan(outputs[0]);
+      expect(outputs[2]).toBeLessThan(outputs[1]);
+    });
+
+    it('regulator decays only members the diversity strategy did not strengthen', () => {
+      // Strengthens 'strengthened' by 20% each cycle, leaves 'idle' as is.
+      const repertoire = createRepertoire<number, number>({
+        members: [fixedMember('strengthened', 1, 1), fixedMember('idle', 2, 1)],
+        diversity: {
+          update: (_input, contributions) =>
+            contributions.map((c) => ({
+              ...c,
+              weight: c.memberId === 'strengthened' ? c.weight * 1.2 : c.weight,
+            })),
+        },
+        regulator: createHomeostaticRegulator<number>({
+          totalWeightBudget: 10,
+          minimumWeight: 0,
+          decayRate: 0.5,
+        }),
+        aggregator: weightedAverageCrossCheck(),
+      });
+      const ratio = () =>
+        repertoire.weights.get('strengthened')! /
+        repertoire.weights.get('idle')!;
+
+      // Cycle 1 is the baseline: no decay, only the 20% gain.
+      repertoire.crossCheck(0);
+      expect(ratio()).toBeCloseTo(1.2);
+
+      // Cycle 2: 'strengthened' rose above its stored weight and keeps its
+      // gain; 'idle' equals its stored weight and halves.
+      repertoire.crossCheck(0);
+      expect(ratio()).toBeCloseTo((1.2 * 1.2) / 0.5);
+
+      const total = [...repertoire.weights.values()].reduce((a, b) => a + b, 0);
+      expect(total).toBeCloseTo(10);
+    });
+
+    it('learning rate scales the weight change of the next cycle', () => {
+      const changeAt = (learningRate: number): number => {
+        const repertoire = createRepertoire({
+          members: pair(),
+          diversity: hebbian(),
+          aggregator: weightedAverageCrossCheck(),
+        });
+        repertoire.setLearningRate(learningRate);
+        repertoire.crossCheck(10);
+        return repertoire.weights.get('matched')! - 0.5;
+      };
+
+      const full = changeAt(1);
+      // Δ = potentiationRate * (coactivation - weight) = 0.1 * (1 - 0.5)
+      expect(full).toBeCloseTo(0.05);
+      expect(changeAt(0.25)).toBeCloseTo(full * 0.25);
+      expect(changeAt(0)).toBe(0);
+    });
+
+    it('setLearningRate plugs into the acetylcholine gain function', () => {
+      const repertoire = createRepertoire({
+        members: pair(),
+        diversity: hebbian(),
+        aggregator: weightedAverageCrossCheck(),
+      });
+      expect(repertoire.learningRate).toBe(1);
+
+      const gain = acetylcholineToLearningRate(
+        repertoire.setLearningRate,
+        0,
+        0.5,
+      );
+
+      gain.apply(0.2);
+      expect(repertoire.learningRate).toBeCloseTo(0.1);
+      repertoire.crossCheck(10);
+      const lowChange = repertoire.weights.get('matched')! - 0.5;
+
+      gain.apply(1);
+      expect(repertoire.learningRate).toBeCloseTo(0.5);
+      const before = repertoire.weights.get('matched')!;
+      repertoire.crossCheck(10);
+      const highChange = repertoire.weights.get('matched')! - before;
+
+      expect(lowChange).toBeCloseTo(0.1 * 0.05);
+      expect(highChange).toBeGreaterThan(lowChange * 4);
+    });
+  });
+
+  describe('nursery composition: repertoireAsDemons bridge', () => {
+    const trainedRepertoire = () => {
+      const repertoire = createRepertoire({
+        // 'loud' starts with the higher weight but mismatches the input
+        members: [
+          fixedMember('loud', 40, 1.2),
+          fixedMember('matched', 10, 0.6),
+        ],
+        diversity: hebbianDiversity<number>({
+          potentiationRate: 0.1,
+          depressionRate: 0.1,
+          coactivation: (output, input) => 1 - Math.abs(output - input) / 50,
+        }),
+        aggregator: weightedAverageCrossCheck(),
+      });
+      for (let cycle = 0; cycle < 50; cycle++) repertoire.crossCheck(10);
+      return repertoire;
+    };
+
+    it('demons bid with the trained weight', () => {
+      const repertoire = trainedRepertoire();
+      const [loud, matched] = repertoireAsDemons(repertoire);
+
+      const trainedLoud = repertoire.weights.get('loud')!;
+      const trainedMatched = repertoire.weights.get('matched')!;
+      // Weights approach the co-activations: 0.4 for 'loud', 1 for 'matched'
+      expect(trainedLoud).toBeCloseTo(0.4, 1);
+      expect(trainedMatched).toBeCloseTo(1, 1);
+
+      expect(loud.evaluate(10)).toEqual({ output: 40, strength: trainedLoud });
+      expect(matched.evaluate(10)).toEqual({
+        output: 10,
+        strength: trainedMatched,
+      });
+    });
+
+    it('training changes which member wins the Pandemonium', () => {
+      const repertoire = trainedRepertoire();
+
+      const untrained = createPandemonium(
+        repertoire.members.map(memberAsDemon),
+        winnerTakeAll(),
+      ).compete(10);
+      const trained = createPandemonium(
+        repertoireAsDemons(repertoire),
+        winnerTakeAll(),
+      ).compete(10);
+
+      expect(untrained.map((bid) => bid.output)).toEqual([40]);
+      expect(trained.map((bid) => bid.output)).toEqual([10]);
+    });
+
+    it('bids with the contributed weight before the first cycle', () => {
+      const repertoire = createRepertoire({
+        members: [fixedMember('expert', 42, 0.8)],
+        aggregator: weightedAverageCrossCheck(),
+      });
+
+      const [demon] = repertoireAsDemons(repertoire);
+      expect(demon.evaluate(0)).toEqual({ output: 42, strength: 0.8 });
     });
   });
 

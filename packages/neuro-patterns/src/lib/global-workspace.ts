@@ -2,7 +2,10 @@
 export interface Broadcast<T> {
   /** The payload disseminated to subscribers when this broadcast wins. */
   content: T;
-  /** Identifier of the specialist that produced this broadcast. */
+  /**
+   * Name the producing specialist is subscribed under. The workspace
+   * withholds a winning broadcast from the subscriber with this name.
+   */
   source: string;
   /** Priority score — higher salience wins the competition. */
   salience: number;
@@ -13,7 +16,10 @@ export interface Broadcast<T> {
  * broadcasts from other specialists.
  */
 export interface Specialist<T> {
-  /** Evaluate input and optionally produce a broadcast to compete for workspace access. */
+  /**
+   * Evaluate input and optionally produce a broadcast to compete for
+   * workspace access. Its `source` is the specialist's subscription name.
+   */
   propose(input: T): Broadcast<T> | null;
   /** Handle a winning broadcast from another specialist. */
   receive(broadcast: Broadcast<T>): void;
@@ -27,8 +33,14 @@ export interface Specialist<T> {
 export interface Workspace<T> {
   /** Queue a broadcast for the next ignition cycle. */
   submit(broadcast: Broadcast<T>): void;
-  /** Register a specialist to receive winning broadcasts. */
+  /** Register a specialist under `name` to propose and receive broadcasts. */
   subscribe(name: string, specialist: Specialist<T>): void;
+  /**
+   * Poll every subscriber's `propose(input)`, submit the non-null
+   * proposals, and {@link Workspace.ignite | ignite}. Broadcasts already
+   * pending compete with the proposals.
+   */
+  compete(input: T): Broadcast<T> | null;
   /**
    * Run one competition cycle: select the highest-salience pending
    * broadcast, deliver it to all subscribers (except the source),
@@ -43,6 +55,26 @@ export function createWorkspace<T>(): Workspace<T> {
   const subscribers = new Map<string, Specialist<T>>();
   let pending: Broadcast<T>[] = [];
 
+  function ignite(): Broadcast<T> | null {
+    if (pending.length === 0) return null;
+
+    let winner = pending[0];
+    for (let i = 1; i < pending.length; i++) {
+      if (pending[i].salience > winner.salience) {
+        winner = pending[i];
+      }
+    }
+
+    for (const [name, specialist] of subscribers) {
+      if (name !== winner.source) {
+        specialist.receive(winner);
+      }
+    }
+
+    pending = [];
+    return winner;
+  }
+
   return {
     submit(broadcast: Broadcast<T>): void {
       pending.push(broadcast);
@@ -52,24 +84,14 @@ export function createWorkspace<T>(): Workspace<T> {
       subscribers.set(name, specialist);
     },
 
-    ignite(): Broadcast<T> | null {
-      if (pending.length === 0) return null;
-
-      let winner = pending[0];
-      for (let i = 1; i < pending.length; i++) {
-        if (pending[i].salience > winner.salience) {
-          winner = pending[i];
-        }
+    compete(input: T): Broadcast<T> | null {
+      for (const specialist of subscribers.values()) {
+        const proposal = specialist.propose(input);
+        if (proposal !== null) pending.push(proposal);
       }
-
-      for (const [name, specialist] of subscribers) {
-        if (name !== winner.source) {
-          specialist.receive(winner);
-        }
-      }
-
-      pending = [];
-      return winner;
+      return ignite();
     },
+
+    ignite,
   };
 }

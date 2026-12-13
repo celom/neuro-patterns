@@ -95,6 +95,9 @@ export function createTopology<T>(
       subscribe() {
         /* no-op */
       },
+      compete() {
+        return null;
+      },
       ignite() {
         return null;
       },

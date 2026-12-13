@@ -9,6 +9,7 @@ import {
   type BehaviorTap,
   type Belief,
   type Desire,
+  type StancePredictor,
 } from './intentional-stance.js';
 import { predictiveLayerAsSimulator } from './counterfactual-engine.js';
 import type { PredictiveLayer } from './predictive-loop.js';
@@ -38,6 +39,26 @@ function defaultConfig(tapValue = 0) {
     demotionThreshold: 0.3,
     windowSize: 5,
   };
+}
+
+/** Lower-stance predictor that maps the observation through `fn`. */
+function predictorOf(
+  fn: (observation: number) => number,
+  confidence = 1
+): StancePredictor<number> {
+  return { predict: (observation) => ({ prediction: fn(observation), confidence }) };
+}
+
+/** Runs `cycles` interpret/score cycles against a system that always emits `actual`. */
+function runCycles(
+  adapter: { interpret(): unknown; scorePrediction(actual: number): number },
+  cycles: number,
+  actual = 0
+): void {
+  for (let i = 0; i < cycles; i++) {
+    adapter.interpret();
+    adapter.scorePrediction(actual);
+  }
 }
 
 /** Predictive layer with learnable bias — reused from composition helpers. */
@@ -92,6 +113,13 @@ describe('Intentional Stance Adapter', () => {
       expect(b2.confidence).toBeLessThan(b3.confidence);
     });
 
+    it('belief strategies read inferredAt from the injected clock', () => {
+      const avg = (values: number[]) => values[0];
+
+      expect(latestOutputBelief<number>(() => 7).infer(10).inferredAt).toBe(7);
+      expect(trendBelief<number>(3, avg, () => 8).infer(10).inferredAt).toBe(8);
+    });
+
     it('beliefs carry inferredAt timestamp', () => {
       const before = Date.now();
       const strategy = latestOutputBelief<number>();
@@ -109,19 +137,31 @@ describe('Intentional Stance Adapter', () => {
   describe('desire inference', () => {
     it('directionalDesire infers trend from consecutive observations', () => {
       const direction = (curr: number, prev: number) => curr - prev;
-      const strategy = directionalDesire<number>(direction);
+      const strategy = directionalDesire(direction);
 
-      strategy.infer(10); // first observation — no direction yet
+      const first = strategy.infer(10); // first observation — no direction yet
       const desire = strategy.infer(15); // direction = +5
 
-      expect(desire.strength).toBeGreaterThan(0);
-      // Projects continuation: content > current observation
-      expect(desire.content).toBeGreaterThan(15);
+      expect(first.content).toBe(10);
+      expect(first.strength).toBe(0);
+      // Projects continuation: observation + direction
+      expect(desire.content).toBe(20);
+      expect(desire.strength).toBe(1);
+    });
+
+    it('directionalDesire accepts only numeric observations', () => {
+      type Point = { v: number };
+      const direction = (curr: Point, prev: Point) => curr.v - prev.v;
+
+      // @ts-expect-error observations are numbers
+      const strategy = directionalDesire(direction);
+
+      expect(typeof strategy.infer(1).content).toBe('number');
     });
 
     it('directionalDesire below threshold yields zero strength', () => {
       const direction = (curr: number, prev: number) => curr - prev;
-      const strategy = directionalDesire<number>(direction, 10);
+      const strategy = directionalDesire(direction, 10);
 
       strategy.infer(10);
       const desire = strategy.infer(12); // direction = 2, below threshold 10
@@ -135,10 +175,19 @@ describe('Intentional Stance Adapter', () => {
       );
       const desire = strategy.infer(90); // error = 10
 
-      expect(desire.strength).toBeGreaterThan(0);
+      expect(desire.strength).toBe(10 / 11);
       // Larger error → stronger desire
       const desire2 = strategy.infer(50); // error = 50
       expect(desire2.strength).toBeGreaterThan(desire.strength);
+    });
+
+    it('desire strategies read inferredAt from the injected clock', () => {
+      const directional = directionalDesire((curr, prev) => curr - prev, 0, () => 7);
+      const errorMin = errorMinimizationDesire<number>((obs) => obs, () => 8);
+
+      expect(directional.infer(10).inferredAt).toBe(7); // first observation
+      expect(directional.infer(15).inferredAt).toBe(7);
+      expect(errorMin.infer(10).inferredAt).toBe(8);
     });
 
     it('desires carry inferredAt timestamp', () => {
@@ -170,7 +219,7 @@ describe('Intentional Stance Adapter', () => {
     });
 
     it('prediction carries stance level intentional', () => {
-      const rat = linearRationalizer<number>((b, d, s) => b, 1);
+      const rat = linearRationalizer<number>((b) => b, 1);
       const pred = rat.predict(
         { content: 10, inferredAt: 0, confidence: 1 } as Belief<number>,
         { content: 20, inferredAt: 0, strength: 1 } as Desire<number>
@@ -207,10 +256,15 @@ describe('Intentional Stance Adapter', () => {
 
       const result = adapter.interpret();
 
-      expect(result.belief).toBeDefined();
-      expect(result.desire).toBeDefined();
-      expect(result.prediction).toBeDefined();
       expect(result.belief.content).toBe(42);
+      expect(result.desire.content).toBe(42);
+      expect(result.desire.strength).toBe(42 / 43);
+      // 42 + (42 - 42) * 0.5, confidence = min(belief 1, desire 42/43)
+      expect(result.prediction).toEqual({
+        prediction: 42,
+        stance: 'intentional',
+        confidence: 42 / 43,
+      });
     });
 
     it('interpret reads from BehaviorTap', () => {
@@ -268,92 +322,185 @@ describe('Intentional Stance Adapter', () => {
   });
 
   // -----------------------------------------------------------------------
-  // Stance demotion
+  // Stance hierarchy
   // -----------------------------------------------------------------------
-  describe('stance demotion', () => {
-    it('demotes from intentional to design on low accuracy', () => {
-      const adapter = createIntentionalStanceAdapter({
-        ...defaultConfig(),
-        rationalizer: linearRationalizer<number>(() => 999, 1),
+  describe('stance hierarchy', () => {
+    /** Tap emits 10; the system's actual next behavior is 0 throughout. */
+    function hierarchyConfig() {
+      return {
+        ...defaultConfig(10),
         accuracy: exactAccuracy,
         demotionThreshold: 0.5,
         windowSize: 3,
+      };
+    }
+
+    const wrongRationalizer = linearRationalizer<number>(() => 999, 1);
+
+    it('after demotion the prediction comes from the design predictor and is tagged design', () => {
+      const adapter = createIntentionalStanceAdapter({
+        ...hierarchyConfig(),
+        rationalizer: wrongRationalizer,
+        designPredictor: predictorOf((obs) => obs + 1, 0.7),
       });
 
-      for (let i = 0; i < 3; i++) {
-        adapter.interpret();
-        adapter.scorePrediction(0); // always wrong
-      }
+      const before = adapter.interpret().prediction;
+      expect(before.prediction).toBe(999);
+      expect(before.stance).toBe('intentional');
+
+      adapter.scorePrediction(0);
+      runCycles(adapter, 2);
 
       expect(adapter.currentStance()).toBe('design');
+      expect(adapter.interpret().prediction).toEqual({
+        prediction: 11,
+        stance: 'design',
+        confidence: 0.7,
+      });
     });
 
-    it('further demotes from design to physical', () => {
+    it('further failure of the design predictor reaches physical', () => {
       const adapter = createIntentionalStanceAdapter({
-        ...defaultConfig(),
-        rationalizer: linearRationalizer<number>(() => 999, 1),
-        accuracy: exactAccuracy,
-        demotionThreshold: 0.5,
-        windowSize: 3,
+        ...hierarchyConfig(),
+        rationalizer: wrongRationalizer,
+        designPredictor: predictorOf(() => 888),
+        physicalPredictor: predictorOf((obs) => obs - 10, 0.4),
       });
 
-      // Fill window twice to trigger two demotions
-      for (let i = 0; i < 6; i++) {
-        adapter.interpret();
-        adapter.scorePrediction(0);
-      }
+      runCycles(adapter, 3);
+      expect(adapter.currentStance()).toBe('design');
+      expect(adapter.interpret().prediction.prediction).toBe(888);
+
+      adapter.scorePrediction(0);
+      runCycles(adapter, 2);
+
+      expect(adapter.currentStance()).toBe('physical');
+      expect(adapter.interpret().prediction).toEqual({
+        prediction: 0,
+        stance: 'physical',
+        confidence: 0.4,
+      });
+      // The score is the physical prediction's accuracy.
+      expect(adapter.scorePrediction(0)).toBe(1);
+      expect(adapter.lastAccuracy()).toBe(1);
+    });
+
+    it('stays intentional when no lower-stance predictor is supplied', () => {
+      const adapter = createIntentionalStanceAdapter({
+        ...hierarchyConfig(),
+        rationalizer: wrongRationalizer,
+      });
+
+      runCycles(adapter, 9);
+
+      expect(adapter.currentStance()).toBe('intentional');
+      expect(adapter.interpret().prediction.stance).toBe('intentional');
+    });
+
+    it('demotion stops at the lowest supplied stance', () => {
+      const adapter = createIntentionalStanceAdapter({
+        ...hierarchyConfig(),
+        rationalizer: wrongRationalizer,
+        designPredictor: predictorOf(() => 888),
+      });
+
+      runCycles(adapter, 9);
+
+      expect(adapter.currentStance()).toBe('design');
+      expect(adapter.interpret().prediction.prediction).toBe(888);
+    });
+
+    it('demotion skips a stance with no predictor', () => {
+      const adapter = createIntentionalStanceAdapter({
+        ...hierarchyConfig(),
+        rationalizer: wrongRationalizer,
+        physicalPredictor: predictorOf(() => 0),
+      });
+
+      runCycles(adapter, 3);
 
       expect(adapter.currentStance()).toBe('physical');
     });
 
-    it('promotes back on improved accuracy', () => {
-      let prediction = 999;
+    it('promotes when the next higher stance predicts accurately again', () => {
+      let intentionalPrediction = 999;
       const adapter = createIntentionalStanceAdapter({
-        ...defaultConfig(),
-        rationalizer: linearRationalizer<number>(() => prediction, 1),
-        accuracy: exactAccuracy,
-        demotionThreshold: 0.5,
-        windowSize: 3,
+        ...hierarchyConfig(),
+        rationalizer: linearRationalizer<number>(() => intentionalPrediction, 1),
+        designPredictor: predictorOf(() => 0), // always right
       });
 
-      // Demote
-      for (let i = 0; i < 3; i++) {
-        adapter.interpret();
-        adapter.scorePrediction(0);
-      }
+      runCycles(adapter, 3);
       expect(adapter.currentStance()).toBe('design');
 
-      // Improve — predictions now correct
-      prediction = 0;
-      for (let i = 0; i < 3; i++) {
-        adapter.interpret();
-        adapter.scorePrediction(0);
-      }
+      // An accurate design stance does not promote by itself.
+      runCycles(adapter, 6);
+      expect(adapter.currentStance()).toBe('design');
+
+      // The rationalizer predicts correctly again.
+      intentionalPrediction = 0;
+      runCycles(adapter, 1); // its window is [0, 0, 1], avg = 0.33 < 0.5
+      expect(adapter.currentStance()).toBe('design');
+      runCycles(adapter, 1); // [0, 1, 1], avg = 0.67 >= 0.5
+      expect(adapter.currentStance()).toBe('intentional');
+      expect(adapter.interpret().prediction.stance).toBe('intentional');
+    });
+
+    it('promotes one stance at a time, scoring only the next higher stance', () => {
+      let designPrediction = 888;
+      const adapter = createIntentionalStanceAdapter({
+        ...hierarchyConfig(),
+        rationalizer: wrongRationalizer,
+        designPredictor: predictorOf(() => designPrediction),
+        physicalPredictor: predictorOf(() => 0), // always right
+      });
+
+      runCycles(adapter, 6);
+      expect(adapter.currentStance()).toBe('physical');
+
+      designPrediction = 0;
+      runCycles(adapter, 3);
+      expect(adapter.currentStance()).toBe('design');
+
+      // The rationalizer is still wrong: no further promotion.
+      runCycles(adapter, 6);
+      expect(adapter.currentStance()).toBe('design');
+    });
+
+    it('promotion takes precedence over demotion', () => {
+      let intentionalPrediction = 999;
+      const adapter = createIntentionalStanceAdapter({
+        ...hierarchyConfig(),
+        rationalizer: linearRationalizer<number>(() => intentionalPrediction, 1),
+        designPredictor: predictorOf(() => 888), // always wrong
+        physicalPredictor: predictorOf(() => 0),
+      });
+
+      runCycles(adapter, 3);
+      expect(adapter.currentStance()).toBe('design');
+
+      // Design fails and the rationalizer succeeds over the same window.
+      intentionalPrediction = 0;
+      runCycles(adapter, 3);
       expect(adapter.currentStance()).toBe('intentional');
     });
 
     it('window size limits accuracy history', () => {
       let prediction = 999;
       const adapter = createIntentionalStanceAdapter({
-        ...defaultConfig(),
+        ...hierarchyConfig(),
         rationalizer: linearRationalizer<number>(() => prediction, 1),
-        accuracy: exactAccuracy,
-        demotionThreshold: 0.5,
-        windowSize: 3,
+        designPredictor: predictorOf((obs) => obs),
       });
 
-      // 2 wrong (not enough to fill window and trigger demotion alone)
-      adapter.interpret();
-      adapter.scorePrediction(0);
-      adapter.interpret();
-      adapter.scorePrediction(0);
+      // 2 wrong: the window is not full, no demotion yet
+      runCycles(adapter, 2);
+      expect(adapter.currentStance()).toBe('intentional');
 
       // 1 right — window is [0, 0, 1], avg = 0.33 < 0.5
       prediction = 0;
-      adapter.interpret();
-      adapter.scorePrediction(0);
+      runCycles(adapter, 1);
 
-      // Should still demote because 2/3 wrong
       expect(adapter.currentStance()).toBe('design');
     });
   });
@@ -451,12 +598,14 @@ describe('Intentional Stance Adapter', () => {
       adapter.interpret();
       adapter.scorePrediction(10);
 
-      const report = stanceAsSelfReport(adapter);
+      const report = stanceAsSelfReport(adapter, () => 7);
 
-      expect(report.source).toBe('intentional-stance-adapter');
-      expect(report.confidence).toBeGreaterThanOrEqual(0);
-      expect(report.confidence).toBeLessThanOrEqual(1);
-      expect(report.timestamp).toBeGreaterThan(0);
+      expect(report).toEqual({
+        content: 1,
+        source: 'intentional-stance-adapter',
+        timestamp: 7,
+        confidence: 1,
+      });
     });
 
     it('stanceAsSelfReport reflects current accuracy', () => {

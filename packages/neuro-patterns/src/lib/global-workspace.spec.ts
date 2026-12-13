@@ -20,6 +20,24 @@ function createTestSpecialist(name: string): Specialist<string> & { received: Br
   return specialist;
 }
 
+function createProposer(
+  name: string,
+  salience: number | null
+): Specialist<string> & { received: Broadcast<string>[] } {
+  const specialist = {
+    received: [] as Broadcast<string>[],
+    propose(input: string): Broadcast<string> | null {
+      return salience === null
+        ? null
+        : { content: `${name}:${input}`, source: name, salience };
+    },
+    receive(broadcast: Broadcast<string>): void {
+      specialist.received.push(broadcast);
+    },
+  };
+  return specialist;
+}
+
 describe('Workspace', () => {
   it('should return null when no broadcasts are pending', () => {
     const ws = createWorkspace<string>();
@@ -93,6 +111,47 @@ describe('Workspace', () => {
     expect(listener.received).toHaveLength(2);
     expect(listener.received[0].content).toBe('first');
     expect(listener.received[1].content).toBe('second');
+  });
+
+  describe('compete', () => {
+    it('delivers the higher-salience proposal to every subscriber except its source', () => {
+      const ws = createWorkspace<string>();
+      const weak = createProposer('weak', 1);
+      const strong = createProposer('strong', 5);
+      const listener = createProposer('listener', null);
+      ws.subscribe('weak', weak);
+      ws.subscribe('strong', strong);
+      ws.subscribe('listener', listener);
+
+      const winner = ws.compete('stimulus');
+
+      const expected = { content: 'strong:stimulus', source: 'strong', salience: 5 };
+      expect(winner).toEqual(expected);
+      expect(listener.received).toEqual([expected]);
+      expect(weak.received).toEqual([expected]);
+      expect(strong.received).toEqual([]);
+    });
+
+    it('lets a pending submitted broadcast outcompete the proposals', () => {
+      const ws = createWorkspace<string>();
+      const proposer = createProposer('proposer', 5);
+      ws.subscribe('proposer', proposer);
+      const submitted = { content: 'urgent', source: 'external', salience: 9 };
+      ws.submit(submitted);
+
+      expect(ws.compete('stimulus')).toEqual(submitted);
+      expect(proposer.received).toEqual([submitted]);
+      expect(ws.ignite()).toBeNull();
+    });
+
+    it('returns null and delivers nothing when no specialist proposes', () => {
+      const ws = createWorkspace<string>();
+      const listener = createProposer('listener', null);
+      ws.subscribe('listener', listener);
+
+      expect(ws.compete('stimulus')).toBeNull();
+      expect(listener.received).toEqual([]);
+    });
   });
 });
 

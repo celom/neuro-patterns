@@ -4,6 +4,7 @@ import {
   uniformReplay,
   prioritizedReplay,
   sequentialReplay,
+  windowedReplay,
   toSomaticMarker,
   createDurableTarget,
   createGatedTarget,
@@ -42,13 +43,13 @@ describe('ExperienceBuffer', () => {
     expect(contents).toContain(4);
   });
 
-  it('should accept numeric priority (backward compat)', () => {
+  it('should accept a scalar marker as shorthand', () => {
     const buffer = createExperienceBuffer<string>(10);
     buffer.encode('low', 0.1);
     buffer.encode('high', 0.9);
 
-    expect(buffer.traces()[0].marker.arousal).toBe(0.1);
-    expect(buffer.traces()[1].marker.arousal).toBe(0.9);
+    expect(buffer.traces()[0].marker).toEqual(toSomaticMarker(0.1));
+    expect(buffer.traces()[1].marker).toEqual(toSomaticMarker(0.9));
   });
 
   it('should accept structured SomaticMarker', () => {
@@ -70,6 +71,26 @@ describe('ExperienceBuffer', () => {
     const buffer = createExperienceBuffer<number>(5);
     expect(buffer.size).toBe(0);
     expect(buffer.traces()).toHaveLength(0);
+  });
+
+  it('should stamp traces with a buffer-local counter by default', () => {
+    const buffer = createExperienceBuffer<string>(10);
+    buffer.encode('a');
+    buffer.encode('b');
+    buffer.encode('c');
+
+    expect(buffer.traces().map((t) => t.timestamp)).toEqual([0, 1, 2]);
+  });
+
+  it('should stamp traces from the supplied clock', () => {
+    let now = 1000;
+    const buffer = createExperienceBuffer<string>(10, () => now);
+    buffer.encode('a');
+    now = 1250;
+    buffer.encode('b');
+    buffer.encode('c');
+
+    expect(buffer.traces().map((t) => t.timestamp)).toEqual([1000, 1250, 1250]);
   });
 });
 
@@ -123,6 +144,17 @@ describe('ReplayStrategy', () => {
         expect(traces).toContainEqual(trace);
       }
     });
+
+    it('should select deterministically from the supplied random source', () => {
+      const values = [0.9, 0.1, 0.5, 0.3];
+      let calls = 0;
+      const strategy = uniformReplay<number>(3, () => values[calls++]);
+
+      const batch = strategy.select(makeTraces(5));
+
+      expect(calls).toBe(4);
+      expect(batch.map((t) => t.content)).toEqual([2, 3, 1]);
+    });
   });
 
   describe('prioritizedReplay', () => {
@@ -151,6 +183,78 @@ describe('ReplayStrategy', () => {
       expect(timestamps).toContain(2);
     });
   });
+
+  describe('windowedReplay', () => {
+    const sortedTimestamps = (batch: Trace<number>[]) =>
+      batch.map((t) => t.timestamp).sort((a, b) => a - b);
+
+    it.each([
+      { name: 'uniformReplay', inner: uniformReplay<number>(5) },
+      { name: 'prioritizedReplay', inner: prioritizedReplay<number>(5) },
+      { name: 'sequentialReplay', inner: sequentialReplay<number>(5) },
+    ])(
+      'should offer $name only traces within the window of the newest',
+      ({ inner }) => {
+        const strategy = windowedReplay(inner, 1);
+        const batch = strategy.select(makeTraces(5)); // timestamps: 0..4
+
+        expect(sortedTimestamps(batch)).toEqual([3, 4]);
+      }
+    );
+
+    it('should make every trace eligible by default', () => {
+      const strategy = windowedReplay(sequentialReplay<number>(5));
+
+      expect(strategy.temporalWindow).toBe(Infinity);
+      expect(sortedTimestamps(strategy.select(makeTraces(5)))).toEqual([
+        0, 1, 2, 3, 4,
+      ]);
+    });
+
+    it('should measure the window in clock units', () => {
+      let now = 0;
+      const buffer = createExperienceBuffer<string>(10, () => now);
+      buffer.encode('old');
+      now = 500;
+      buffer.encode('recent');
+      now = 600;
+      buffer.encode('newest');
+
+      const strategy = windowedReplay(sequentialReplay<string>(10), 100);
+
+      expect(strategy.select(buffer.traces()).map((t) => t.content)).toEqual([
+        'newest',
+        'recent',
+      ]);
+    });
+
+    it('should make older traces eligible on the next cycle when the setter widens the window', () => {
+      const buffer = createExperienceBuffer<number>(10);
+      for (let i = 0; i < 5; i++) buffer.encode(i); // timestamps: 0..4
+
+      const batches: number[][] = [];
+      const target: ConsolidationTarget<number> = {
+        consolidate(batch) {
+          batches.push(sortedTimestamps(batch));
+        },
+      };
+      const strategy = windowedReplay(sequentialReplay<number>(10), 1);
+      const loop = createConsolidationLoop(buffer, strategy, target);
+
+      loop.cycle();
+
+      // Passed detached, as a dial gain function receives it.
+      const setWindow: (w: number) => void = strategy.setTemporalWindow;
+      setWindow(3);
+      loop.cycle();
+
+      expect(strategy.temporalWindow).toBe(3);
+      expect(batches).toEqual([
+        [3, 4],
+        [1, 2, 3, 4],
+      ]);
+    });
+  });
 });
 
 describe('ConsolidationLoop', () => {
@@ -177,9 +281,10 @@ describe('ConsolidationLoop', () => {
 
     expect(consolidated).toHaveLength(1);
     expect(consolidated[0]).toHaveLength(2);
-    // Traces carry content and marker
-    expect(consolidated[0][0].content).toBeDefined();
-    expect(consolidated[0][0].marker).toBeDefined();
+    // The target receives the buffer's own trace objects
+    for (const trace of consolidated[0]) {
+      expect(buffer.traces()).toContain(trace);
+    }
   });
 
   it('should not call target when buffer is empty', () => {
@@ -310,7 +415,7 @@ describe('Behavioral integration: consolidation with a real target', () => {
       loop.cycle();
     }
 
-    expect(target.count).toBeGreaterThan(0);
+    expect(target.count).toBe(100); // 10 cycles x batch of 10
     expect(Math.abs(target.mean())).toBeLessThan(50);
   });
 
@@ -435,6 +540,23 @@ describe('createDurableTarget', () => {
     expect(receivedMarkers[0]).toEqual({ valence: -0.5, arousal: 0.9, goalRelevance: 0.8 });
   });
 
+  it('reduce receives the depth passed to consolidate', () => {
+    const depths: (number | undefined)[] = [];
+    const { target } = createDurableTarget<number, number>(
+      (batch, current, depth) => {
+        depths.push(depth);
+        return (current ?? 0) + batch.length;
+      },
+      inMemoryBackend<number>(),
+    );
+    const trace = { content: 1, timestamp: 0, marker: toSomaticMarker(1) };
+
+    target.consolidate([trace], 0.4);
+    target.consolidate([trace]);
+
+    expect(depths).toEqual([0.4, undefined]);
+  });
+
   it('cold-starts gracefully when backend.load() throws', () => {
     const backend: StorageBackend<number> = {
       save() { /* no-op */ },
@@ -520,35 +642,97 @@ describe('createGatedTarget', () => {
   });
 
   it('evicts lowest-arousal traces when hot buffer exceeds capacity', () => {
+    let depthValue = 0.0;
+    const gate = { depth: () => depthValue };
     const received: Trace<number>[][] = [];
     const inner: ConsolidationTarget<number> = {
       consolidate(batch) { received.push([...batch]); },
     };
 
-    const gated = createGatedTarget(inner, mockGate(0.0), mockDialState, {
+    const gated = createGatedTarget(inner, gate, mockDialState, {
       threshold: 0.3,
       hotCapacity: 2,
     });
 
-    // Fill beyond capacity — lowest arousal should be evicted
     gated.consolidate([
       { content: 1, timestamp: 0, marker: { valence: 0, arousal: 0.1, goalRelevance: 0.1 } },
       { content: 2, timestamp: 1, marker: { valence: 0, arousal: 0.9, goalRelevance: 0.9 } },
       { content: 3, timestamp: 2, marker: { valence: 0, arousal: 0.5, goalRelevance: 0.5 } },
     ]);
 
-    // Now open gate and flush
-    const gated2 = createGatedTarget(inner, mockGate(0.0), mockDialState, {
+    depthValue = 0.5;
+    gated.consolidate([]);
+
+    expect(received.map((batch) => batch.map((t) => t.content))).toEqual([[2, 3]]);
+  });
+
+  it('passes the gate depth to the inner target on flush', () => {
+    let depthValue = 0.1;
+    const gate = { depth: () => depthValue };
+    const depths: (number | undefined)[] = [];
+    const inner: ConsolidationTarget<number> = {
+      consolidate(_batch, depth) { depths.push(depth); },
+    };
+    const gated = createGatedTarget(inner, gate, mockDialState, {
       threshold: 0.3,
-      hotCapacity: 2,
     });
-    gated2.consolidate([
-      { content: 1, timestamp: 0, marker: { valence: 0, arousal: 0.1, goalRelevance: 0.1 } },
-      { content: 2, timestamp: 1, marker: { valence: 0, arousal: 0.9, goalRelevance: 0.9 } },
-      { content: 3, timestamp: 2, marker: { valence: 0, arousal: 0.5, goalRelevance: 0.5 } },
-    ]);
-    // Hot buffer should have 2 traces (highest arousal)
-    // We can verify by opening the gate
+    const trace = { content: 1, timestamp: 0, marker: toSomaticMarker(1) };
+
+    gated.consolidate([trace]); // closed: buffered
+    depthValue = 0.4;
+    gated.consolidate([trace]);
+    depthValue = 0.9;
+    gated.consolidate([trace]);
+
+    expect(depths).toEqual([0.4, 0.9]);
+  });
+
+  it('reduce receives the gate depth through a gated durable target', () => {
+    const depths: (number | undefined)[] = [];
+    const { target } = createDurableTarget<number, number>(
+      (batch, current, depth) => {
+        depths.push(depth);
+        return (current ?? 0) + batch.length;
+      },
+      inMemoryBackend<number>(),
+    );
+    const gated = createGatedTarget(target, mockGate(0.9), mockDialState, {
+      threshold: 0.3,
+    });
+    const buffer = createExperienceBuffer<number>(10);
+    buffer.encode(1);
+    const loop = createConsolidationLoop(buffer, sequentialReplay<number>(3), gated);
+
+    loop.cycle();
+
+    expect(depths).toEqual([0.9]);
+  });
+
+  it('flushes each trace once after cycles replay it while the gate is closed', () => {
+    let depthValue = 0.1;
+    const gate = { depth: () => depthValue };
+    const received: Trace<number>[][] = [];
+    const inner: ConsolidationTarget<number> = {
+      consolidate(batch) { received.push([...batch]); },
+    };
+    const gated = createGatedTarget(inner, gate, mockDialState, {
+      threshold: 0.3,
+    });
+    const buffer = createExperienceBuffer<number>(10);
+    buffer.encode(1);
+    buffer.encode(2);
+    buffer.encode(3);
+    const loop = createConsolidationLoop(buffer, sequentialReplay<number>(3), gated);
+
+    loop.cycle();
+    loop.cycle();
+    loop.cycle();
+    expect(received).toHaveLength(0);
+
+    depthValue = 0.5;
+    loop.cycle();
+
+    expect(received.map((batch) => batch.map((t) => t.content))).toEqual([[3, 2, 1]]);
   });
 
   it('uses injectable eviction strategy', () => {

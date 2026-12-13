@@ -1,4 +1,4 @@
-import type { Trace } from './memory-consolidation.js';
+import type { ConsolidationTarget, Trace } from './memory-consolidation.js';
 import type { SelfReport } from './heterophenomenological-observer.js';
 
 // ---------------------------------------------------------------------------
@@ -16,14 +16,27 @@ import type { SelfReport } from './heterophenomenological-observer.js';
  * event boundaries (Baldassano et al. 2017; Zacks et al. 2007).
  */
 export interface Episode<T> {
+  /**
+   * The built-in segmenters derive it from the time span,
+   * `ep-<startTime>-<endTime>`: the same traces yield the same id on
+   * every reconstruction.
+   */
   readonly id: string;
   content: T;
   startTime: number;
   endTime: number;
   salience: number;
+  /** Timestamps of the traces the episode was built from. */
   sources: readonly number[];
+  /** Labels compared by {@link tagCoherence}. */
   tags: readonly string[];
 }
+
+/**
+ * Derives an episode's tags from the traces grouped into it.
+ * Injected into the built-in segmenters.
+ */
+export type Tagger<T> = (traces: readonly Trace<T>[]) => readonly string[];
 
 /**
  * The first editorial act — where to draw episode boundaries.
@@ -38,7 +51,11 @@ export interface SegmentationStrategy<T> {
 }
 
 /**
- * Core editorial process — select, order, weight episodes.
+ * Core editorial process — maps segmented episodes to the trajectory.
+ *
+ * The built-in strategies, {@link recencyEditorial} and
+ * {@link coherenceEditorial}, rescale each episode's salience and keep
+ * the episodes' count and order.
  *
  * ANTI-CARTESIAN: must be a pure function of episodes + config.
  * The editorial strategy has no "understanding" of content —
@@ -92,22 +109,16 @@ export interface NarrativeSelfConfig<T> {
   segmentation: SegmentationStrategy<T>;
   editorial: EditorialStrategy<T>;
   coherence: CoherenceMetric<T>;
+  /**
+   * Source of {@link NarrativeState.reconstructedAt}. Pass the clock that
+   * stamps the traces to keep both on one time base. Default: `Date.now`.
+   */
+  clock?: () => number;
 }
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-let episodeCounter = 0;
-
-function nextEpisodeId(): string {
-  return `ep-${episodeCounter++}`;
-}
-
-/** Reset the episode counter (for testing). */
-export function _resetEpisodeCounter(): void {
-  episodeCounter = 0;
-}
 
 function computeCoherence<T>(
   trajectory: readonly Episode<T>[],
@@ -144,6 +155,7 @@ export function createNarrativeSelf<T>(
   config: NarrativeSelfConfig<T>
 ): NarrativeSelf<T> {
   let current: NarrativeState<T> | null = null;
+  const clock = config.clock ?? Date.now;
 
   return {
     reconstruct(): NarrativeState<T> {
@@ -158,7 +170,7 @@ export function createNarrativeSelf<T>(
         trajectory: composed,
         totalSalience,
         coherence,
-        reconstructedAt: Date.now(),
+        reconstructedAt: clock(),
       };
 
       current = state;
@@ -186,13 +198,15 @@ export function createNarrativeSelf<T>(
  *
  * @param maxGap - Maximum allowed gap between consecutive traces.
  * @param aggregate - Combine trace contents within an episode into one value.
+ * @param tagger - Derives each episode's tags from its traces. Default: no tags.
  *
  * Brain mapping: Hippocampal event boundaries detected by temporal
  * discontinuity (Baldassano et al. 2017).
  */
 export function temporalSegmentation<T>(
   maxGap: number,
-  aggregate: (contents: T[]) => T
+  aggregate: (contents: T[]) => T,
+  tagger?: Tagger<T>
 ): SegmentationStrategy<T> {
   return {
     segment(traces: readonly Trace<T>[]): Episode<T>[] {
@@ -204,13 +218,13 @@ export function temporalSegmentation<T>(
 
       for (let i = 1; i < sorted.length; i++) {
         if (sorted[i].timestamp - sorted[i - 1].timestamp > maxGap) {
-          episodes.push(groupToEpisode(group, aggregate));
+          episodes.push(groupToEpisode(group, aggregate, tagger));
           group = [sorted[i]];
         } else {
           group.push(sorted[i]);
         }
       }
-      episodes.push(groupToEpisode(group, aggregate));
+      episodes.push(groupToEpisode(group, aggregate, tagger));
 
       return episodes;
     },
@@ -218,18 +232,20 @@ export function temporalSegmentation<T>(
 }
 
 /**
- * Segment traces based on salience spikes. A new episode begins
- * whenever a trace's priority exceeds the threshold.
+ * Segment traces based on salience spikes. A new episode begins at
+ * each trace whose `marker.arousal` is at or above the threshold.
  *
- * @param threshold - Priority level that triggers a new episode boundary.
+ * @param threshold - Arousal level that triggers a new episode boundary.
  * @param aggregate - Combine trace contents within an episode into one value.
+ * @param tagger - Derives each episode's tags from its traces. Default: no tags.
  *
  * Brain mapping: Amygdala-hippocampal tagging of salient events
  * (LaBar & Cabeza 2006).
  */
 export function salienceSegmentation<T>(
   threshold: number,
-  aggregate: (contents: T[]) => T
+  aggregate: (contents: T[]) => T,
+  tagger?: Tagger<T>
 ): SegmentationStrategy<T> {
   return {
     segment(traces: readonly Trace<T>[]): Episode<T>[] {
@@ -241,34 +257,37 @@ export function salienceSegmentation<T>(
 
       for (let i = 1; i < sorted.length; i++) {
         if (sorted[i].marker.arousal >= threshold) {
-          episodes.push(groupToEpisode(group, aggregate));
+          episodes.push(groupToEpisode(group, aggregate, tagger));
           group = [sorted[i]];
         } else {
           group.push(sorted[i]);
         }
       }
-      episodes.push(groupToEpisode(group, aggregate));
+      episodes.push(groupToEpisode(group, aggregate, tagger));
 
       return episodes;
     },
   };
 }
 
+/** Build an episode from a time-ordered group; salience is the mean arousal. */
 function groupToEpisode<T>(
   group: Trace<T>[],
-  aggregate: (contents: T[]) => T
+  aggregate: (contents: T[]) => T,
+  tagger?: Tagger<T>
 ): Episode<T> {
-  const content = aggregate(group.map((t) => t.content));
-  const avgPriority =
+  const startTime = group[0].timestamp;
+  const endTime = group[group.length - 1].timestamp;
+  const meanArousal =
     group.reduce((s, t) => s + t.marker.arousal, 0) / group.length;
   return {
-    id: nextEpisodeId(),
-    content,
-    startTime: group[0].timestamp,
-    endTime: group[group.length - 1].timestamp,
-    salience: avgPriority,
+    id: `ep-${startTime}-${endTime}`,
+    content: aggregate(group.map((t) => t.content)),
+    startTime,
+    endTime,
+    salience: meanArousal,
     sources: group.map((t) => t.timestamp),
-    tags: [],
+    tags: tagger ? tagger(group) : [],
   };
 }
 
@@ -354,7 +373,8 @@ export function coherenceEditorial<T>(
  * Tag-based coherence: Jaccard similarity of episode tag sets.
  *
  * Returns |intersection| / |union|, or 1 if both tag sets are empty
- * (vacuously coherent).
+ * (vacuously coherent). Episodes from a segmenter without a
+ * {@link Tagger} have no tags.
  */
 export function tagCoherence<T>(): CoherenceMetric<T> {
   return {
@@ -399,6 +419,8 @@ export function tagCoherence<T>(): CoherenceMetric<T> {
  * consistency. Divergence indicates confabulation — the narrative
  * says "I'm coherent" but behavior says otherwise.
  *
+ * The report's timestamp is the state's `reconstructedAt`.
+ *
  * Maps to mPFC self-referential processing monitored by anterior
  * insula (Northoff et al. 2006; Craig 2009).
  */
@@ -438,7 +460,7 @@ export interface NarrativeConsolidationConfig<T> {
  */
 export function narrativeAsConsolidationTarget<T>(
   config: NarrativeConsolidationConfig<T>
-): { consolidate(batch: Trace<T>[]): void } {
+): ConsolidationTarget<T> {
   return {
     consolidate(): void {
       const state = config.narrative.reconstruct();
@@ -448,7 +470,3 @@ export function narrativeAsConsolidationTarget<T>(
     },
   };
 }
-
-// ---------------------------------------------------------------------------
-// Pattern descriptor
-// ---------------------------------------------------------------------------

@@ -5,7 +5,8 @@ import type {
   ModulatorChannel,
   ModulatorDrive,
 } from './neuromodulatory-dial.js';
-import type { Bid, Demon } from './pandemonium.js';
+import type { SomaticMarker } from './memory-consolidation.js';
+import type { Bid, Demon, InhibitionStrategy } from './pandemonium.js';
 
 // ---------------------------------------------------------------------------
 // Core types
@@ -24,6 +25,10 @@ import type { Bid, Demon } from './pandemonium.js';
  * These are hard-to-vary because each maps to an identifiable nucleus
  * with a known projection target. Remove any one and you sever a
  * specific modulatory pathway.
+ *
+ * Every dimension is a scalar in [0,1]. Valence runs from 0 (aversive)
+ * through 0.5 (neutral) to 1 (appetitive). `SomaticMarker.valence` uses
+ * [-1, 1]; {@link appraisalToSomaticMarker} converts.
  */
 export type AppraisalDimension =
   | 'valence'
@@ -68,7 +73,7 @@ export interface TransductionCheck<TRaw> {
  * (Pessoa & Adolphs 2010, Craig 2009).
  */
 export interface AppraisalProfile {
-  /** Scalar value per dimension, all in [0,1]. */
+  /** Scalar value per dimension, all in [0,1]. Valence 0.5 is neutral. */
   readonly dimensions: Readonly<Record<AppraisalDimension, number>>;
   /** Computed aggregate salience: arousal * goal-relevance (salience network gate). */
   readonly salience: number;
@@ -77,9 +82,10 @@ export interface AppraisalProfile {
 /**
  * One candidate interpretation of the input.
  *
- * Multiple drafts enforce the anti-Cartesian constraint:
- * the transducer does NOT commit to a single interpretation.
- * Resolution happens downstream (Pandemonium/GW).
+ * The {@link DraftStrategy} emits the drafts; the {@link SignalRouter}
+ * resolves them. {@link createDefaultSignalRouter} resolves them by
+ * Pandemonium competition: {@link draftsAsBids} plus an
+ * `InhibitionStrategy`.
  *
  * Maps to dual-route processing: fast subcortical (LeDoux 1996)
  * vs slow cortical (Ochsner & Gross 2005).
@@ -89,14 +95,19 @@ export interface SignalDraft {
   profile: AppraisalProfile;
   /** Identifier for the processing route (e.g., 'subcortical', 'cortical'). */
   route: string;
-  /** Relative latency — lower values arrive first. */
+  /**
+   * Relative latency of the route. The default router ignores it;
+   * an `InhibitionStrategy` may score on it.
+   */
   latency: number;
 }
 
 /**
  * Generates SignalDraft[] from dimension values.
- * Must produce >= 2 drafts to prevent the Singleton Interpretation
- * anti-pattern (Dennett's condition).
+ *
+ * The draft count is each strategy's own contract; the transducer does
+ * not check it. A single draft leaves the router nothing to resolve
+ * (the Singleton Interpretation anti-pattern).
  */
 export interface DraftStrategy {
   /** Generate candidate interpretations from a set of dimension values. */
@@ -119,7 +130,11 @@ export interface AppraisalExpectation<TRaw> {
 
 /**
  * A detected discrepancy between predicted and actual appraisal.
- * Error feeds back into the conflict dimension on subsequent ticks.
+ *
+ * `actual` is the check output after gain hooks. In the same
+ * `transduce` call the mean error magnitude is added to the conflict
+ * dimension before interaction rules run, so a rule with source
+ * 'conflict' reads error-derived conflict.
  *
  * Maps to prediction error signals in sensory cortex
  * (Rao & Ballard 1999, Feldman & Friston 2010).
@@ -139,8 +154,9 @@ export interface AppraisalError {
  * Dimension-to-dimension reappraisal rule.
  *
  * Models PFC top-down control over amygdala evaluation
- * (Ochsner & Gross 2005). Applied AFTER independent checks
- * but BEFORE draft generation.
+ * (Ochsner & Gross 2005). Applied AFTER independent checks,
+ * gain hooks and appraisal-error feedback, BEFORE draft generation.
+ * Rules run in array order; each reads the values earlier rules wrote.
  */
 export interface InteractionRule {
   /** Which dimension drives the interaction. */
@@ -184,14 +200,16 @@ export interface AppraisalSignals {
   demonModifiers: Record<string, number>;
   /** Errors between predicted and actual appraisal (empty if no expectation). */
   appraisalErrors: AppraisalError[];
+  /**
+   * The profile the router resolved the drafts to.
+   * {@link createDefaultSignalRouter} sets it whenever a draft survives.
+   */
+  profile?: AppraisalProfile;
 }
 
 /**
- * Maps SignalDraft[] to AppraisalSignals.
- * Pure mapping function — no interpretation.
- *
- * The default router uses the first (lowest-latency) draft,
- * but custom routers could merge or weight multiple drafts.
+ * Maps SignalDraft[] to AppraisalSignals: resolves the drafts to the
+ * signals downstream patterns consume.
  */
 export interface SignalRouter {
   /** Convert drafts to pattern-native signals. */
@@ -219,8 +237,8 @@ export interface AfferentTransducerConfig<TRaw> {
  *
  * A mechanical translator from raw input to pattern-native signals.
  * NOT a comprehending evaluator — each dimension is computed
- * independently, multiple drafts prevent premature commitment,
- * and resolution happens downstream.
+ * independently, the draft strategy emits candidate interpretations,
+ * and the router resolves them.
  *
  * Maps to thalamic relay + amygdala-insula-OFC appraisal circuit
  * (Scherer 2009, Lazarus 1991, Damasio 1994).
@@ -279,9 +297,10 @@ function computeAppraisalErrors(
  * The transduction cycle:
  * 1. Run all checks independently (anti-Cartesian: no cross-access)
  * 2. Apply gain hooks (Dial → Transducer sensitivity modulation)
- * 3. Apply interaction rules (PFC reappraisal)
- * 4. Feed conflict from appraisal errors (if expectation provided)
- * 5. Generate multiple drafts (DraftStrategy)
+ * 3. Compute appraisal errors against the expectation (if provided)
+ *    and add their mean magnitude to conflict
+ * 4. Apply interaction rules (PFC reappraisal)
+ * 5. Generate drafts (DraftStrategy)
  * 6. Route drafts to pattern-native signals (SignalRouter)
  */
 export function createAfferentTransducer<TRaw>(
@@ -314,18 +333,7 @@ export function createAfferentTransducer<TRaw>(
         }
       }
 
-      // 3. Apply interaction rules
-      if (config.interactions) {
-        for (const rule of config.interactions) {
-          dimensions[rule.target] = clamp(
-            rule.interact(dimensions[rule.source], dimensions[rule.target]),
-            0,
-            1,
-          );
-        }
-      }
-
-      // 4. Feed conflict from appraisal errors
+      // 3. Feed conflict from appraisal errors
       let appraisalErrors: AppraisalError[] = [];
       if (config.expectation) {
         const expected = config.expectation.expect(input);
@@ -342,7 +350,18 @@ export function createAfferentTransducer<TRaw>(
         }
       }
 
-      // 5. Generate multiple drafts
+      // 4. Apply interaction rules
+      if (config.interactions) {
+        for (const rule of config.interactions) {
+          dimensions[rule.target] = clamp(
+            rule.interact(dimensions[rule.source], dimensions[rule.target]),
+            0,
+            1,
+          );
+        }
+      }
+
+      // 5. Generate drafts
       drafts = config.draftStrategy.draft(dimensions);
 
       // 6. Route drafts to signals
@@ -361,15 +380,70 @@ export function createAfferentTransducer<TRaw>(
 // ---------------------------------------------------------------------------
 
 /**
- * Default dimension-to-drive mapping based on neuroanatomical projections:
+ * Transducer -> Pandemonium: wrap each draft as a bid.
+ * Bid strength is the draft's profile salience.
+ */
+export function draftsAsBids(
+  drafts: readonly SignalDraft[],
+): Bid<SignalDraft>[] {
+  return drafts.map((draft) => ({
+    output: draft,
+    strength: draft.profile.salience,
+  }));
+}
+
+/**
+ * Strength-weighted mean of the surviving drafts' profiles.
+ * Equal weights when the strengths sum to 0.
+ */
+function blendProfiles(bids: readonly Bid<SignalDraft>[]): AppraisalProfile {
+  const total = bids.reduce((sum, bid) => sum + bid.strength, 0);
+  const dimensions = {} as Record<AppraisalDimension, number>;
+  for (const dim of APPRAISAL_DIMENSIONS) {
+    dimensions[dim] = 0;
+  }
+  let salience = 0;
+
+  for (const bid of bids) {
+    const weight = total > 0 ? bid.strength / total : 1 / bids.length;
+    const profile = bid.output.profile;
+    for (const dim of APPRAISAL_DIMENSIONS) {
+      dimensions[dim] += weight * profile.dimensions[dim];
+    }
+    salience += weight * profile.salience;
+  }
+
+  return { dimensions, salience };
+}
+
+/**
+ * Default router: resolves the drafts by Pandemonium competition, then
+ * maps the resolved profile to signals.
+ *
+ * Resolution: {@link draftsAsBids} turns the drafts into bids, `strategy`
+ * selects the survivors, and the resolved profile is the survivors'
+ * strength-weighted mean. `winnerTakeAll()` routes the single
+ * highest-salience draft; `softmax(temperature)` blends all drafts,
+ * weighting the highest-salience draft more as temperature falls.
+ * Without a strategy every draft survives and the weights are the
+ * drafts' saliences. A strategy that returns no bids yields empty signals.
+ *
+ * Under {@link dualRouteDraftStrategy} the cortical draft has the higher
+ * salience whenever arousal and goal-relevance are both above 0.
+ *
+ * Dimension-to-drive mapping, based on neuroanatomical projections:
  * - valence -> DA (BLA -> VTA)
  * - arousal -> NE (CeA -> LC)
  * - novelty -> ACh (BLA -> NBM, Yu & Dayan 2005)
  * - goal-relevance -> 5-HT (OFC -> DRN)
  *
- * Uses the first (lowest-latency) draft for routing.
+ * Each mapped dimension emits a phasic drive of (value - 0.5) * 0.4,
+ * so 0.5 is the neutral point of all four. Demon modifiers carry the
+ * resolved value of all five dimensions.
  */
-export function createDefaultSignalRouter(): SignalRouter {
+export function createDefaultSignalRouter(
+  strategy?: InhibitionStrategy<SignalDraft>,
+): SignalRouter {
   const dimensionToChannel: Record<string, ModulatorChannel> = {
     valence: 'dopamine',
     arousal: 'norepinephrine',
@@ -379,7 +453,10 @@ export function createDefaultSignalRouter(): SignalRouter {
 
   return {
     route(drafts: SignalDraft[]): AppraisalSignals {
-      if (drafts.length === 0) {
+      const bids = draftsAsBids(drafts);
+      const selected = strategy ? strategy.select(bids) : bids;
+
+      if (selected.length === 0) {
         return {
           drives: [],
           salience: 0,
@@ -388,19 +465,16 @@ export function createDefaultSignalRouter(): SignalRouter {
         };
       }
 
-      // Sort by latency, use first (fastest) draft for primary routing
-      const sorted = [...drafts].sort((a, b) => a.latency - b.latency);
-      const primary = sorted[0];
+      const profile = blendProfiles(selected);
 
       const drives: ModulatorDrive[] = [];
       const demonModifiers: Record<string, number> = {};
 
       for (const dim of APPRAISAL_DIMENSIONS) {
-        const value = primary.profile.dimensions[dim];
+        const value = profile.dimensions[dim];
         const channel = dimensionToChannel[dim];
 
         if (channel) {
-          // Map dimension value to a drive relative to neutral (0.5)
           drives.push({
             channel,
             magnitude: (value - 0.5) * 0.4,
@@ -409,15 +483,15 @@ export function createDefaultSignalRouter(): SignalRouter {
           });
         }
 
-        // All dimensions contribute demon modifiers
         demonModifiers[dim] = value;
       }
 
       return {
         drives,
-        salience: primary.profile.salience,
+        salience: profile.salience,
         demonModifiers,
         appraisalErrors: [],
+        profile,
       };
     },
   };
@@ -471,7 +545,9 @@ export function appraisalModulatedDemon<I, O>(
 }
 
 /**
- * Transducer -> Memory Consolidation: convert salience to encoding priority.
+ * Transducer -> Memory Consolidation: convert salience to a scalar
+ * encoding priority. The scalar carries no valence;
+ * {@link appraisalToSomaticMarker} keeps it.
  *
  * Maps to BLA -> hippocampus emotional tagging (McGaugh 2004).
  */
@@ -480,13 +556,38 @@ export function appraisalToEncodingPriority(signals: AppraisalSignals): number {
 }
 
 /**
+ * Transducer -> Memory Consolidation: convert an appraisal profile to a
+ * somatic marker.
+ *
+ * - valence: appraisal [0,1] with 0.5 neutral -> marker [-1, 1] with
+ *   0 neutral, as `2 * valence - 1`
+ * - arousal: copied
+ * - goalRelevance: the 'goal-relevance' dimension, copied
+ *
+ * Novelty and conflict have no marker axis.
+ *
+ * Maps to BLA -> hippocampus emotional tagging (McGaugh 2004).
+ */
+export function appraisalToSomaticMarker(
+  profile: AppraisalProfile,
+): SomaticMarker {
+  return {
+    valence: 2 * profile.dimensions['valence'] - 1,
+    arousal: profile.dimensions['arousal'],
+    goalRelevance: profile.dimensions['goal-relevance'],
+  };
+}
+
+/**
  * Transducer -> Observer: expose drafts as a self-report for divergence detection.
+ * Confidence is the drafts' mean salience; the timestamp comes from `clock`.
  *
  * Maps to anterior insula + dACC metacognitive evaluation
  * (Craig 2009, Fleming & Dolan 2012).
  */
 export function draftsAsSelfReport(
   transducer: AfferentTransducer<unknown>,
+  clock: () => number = Date.now,
 ): SelfReport<SignalDraft[]> {
   const drafts = transducer.lastDrafts;
   const avgSalience =
@@ -496,7 +597,7 @@ export function draftsAsSelfReport(
   return {
     content: [...drafts],
     source: 'afferent-transducer',
-    timestamp: Date.now(),
+    timestamp: clock(),
     confidence: avgSalience,
   };
 }
@@ -580,8 +681,8 @@ export function conflictBoostsArousal(): InteractionRule {
  * Maps to LeDoux's (1996) dual route: thalamus -> amygdala (fast, ~12ms)
  * vs thalamus -> cortex -> amygdala (slow, ~120ms).
  *
- * Always produces exactly 2 drafts, satisfying Dennett's Multiple Drafts
- * requirement and preventing the Singleton Interpretation anti-pattern.
+ * Contract: returns exactly 2 drafts, subcortical first, so the router
+ * always has two interpretations to resolve.
  */
 export function dualRouteDraftStrategy(): DraftStrategy {
   return {
@@ -621,7 +722,3 @@ export function dualRouteDraftStrategy(): DraftStrategy {
     },
   };
 }
-
-// ---------------------------------------------------------------------------
-// Pattern descriptor
-// ---------------------------------------------------------------------------

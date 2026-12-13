@@ -5,10 +5,8 @@ import type { SelfReport } from './heterophenomenological-observer.js';
 // ---------------------------------------------------------------------------
 
 /**
- * An attributed belief — what the system appears to "think."
- *
- * NOT ontologically real. Projected onto the system by the adapter
- * based on observable behavior. Epistemology, not ontology.
+ * An attributed belief: what the system appears to "think", projected
+ * onto it from observed behavior.
  *
  * Maps to rTPJ belief representations (Saxe & Kanwisher 2003).
  */
@@ -19,9 +17,8 @@ export interface Belief<T> {
 }
 
 /**
- * An attributed desire — what the system appears to "want."
- *
- * NOT ontologically real. Projected from behavioral trends.
+ * An attributed desire: what the system appears to "want", projected
+ * onto it from observed behavior.
  *
  * Maps to mPFC desire inference (Amodio & Frith 2006).
  */
@@ -32,7 +29,7 @@ export interface Desire<T> {
 }
 
 /**
- * The three Dennettian stance levels, ordered by sophistication.
+ * The three Dennettian stance levels, lowest first.
  *
  * physical: predict from physical laws
  * design: predict from designed function
@@ -52,20 +49,8 @@ export interface StancePrediction<T> {
 }
 
 /**
- * Read-only observation of a wrapped system.
- *
- * ANTI-CARTESIAN INVARIANT: the adapter has NO side effects
- * on the wrapped system. BehaviorTap is the enforcement point.
- * Remove the adapter, behavior is unchanged.
- *
- * ARCHITECTURAL GUARANTEE: the read-only constraint is enforced
- * at the interface level (no mutative methods exposed), not at
- * the runtime level. TypeScript's type system cannot enforce
- * referential transparency — nothing prevents a careless
- * implementer from closing over a mutable reference inside
- * observe() and producing side effects. This is a social
- * contract backed by type discipline, not a mechanical barrier.
- * Implementations MUST ensure observe() is side-effect-free.
+ * Read-only observation of a wrapped system: the adapter's only access
+ * to it. Implementations MUST keep observe() side-effect-free.
  *
  * Maps to STS action understanding (Pelphrey et al. 2004).
  */
@@ -75,7 +60,6 @@ export interface BehaviorTap<T> {
 
 /**
  * Projects beliefs from observed behavior.
- * Mechanical process — no comprehension of content.
  */
 export interface BeliefInferenceStrategy<T> {
   infer(observation: T): Belief<T>;
@@ -83,21 +67,28 @@ export interface BeliefInferenceStrategy<T> {
 
 /**
  * Projects desires from observed behavior.
- * Mechanical process — no comprehension of content.
  */
 export interface DesireInferenceStrategy<T> {
   infer(observation: T): Desire<T>;
 }
 
 /**
- * Combines beliefs + desires into predictions.
- * Embodies the rationality assumption: the system is assumed
- * to act rationally given its attributed beliefs and desires.
+ * The intentional-stance predictor: combines beliefs + desires into
+ * predictions, assuming the system acts rationally given both.
  *
  * Maps to dmPFC rationality assumption (Van Overwalle 2009).
  */
 export interface Rationalizer<T> {
   predict(belief: Belief<T>, desire: Desire<T>): StancePrediction<T>;
+}
+
+/**
+ * A design-stance or physical-stance predictor: predicts the next
+ * observation from the current one, from the system's designed function
+ * or from physical law.
+ */
+export interface StancePredictor<T> {
+  predict(observation: T): Omit<StancePrediction<T>, 'stance'>;
 }
 
 /**
@@ -107,14 +98,21 @@ export interface IntentionalStanceConfig<T> {
   readonly tap: BehaviorTap<T>;
   readonly beliefStrategy: BeliefInferenceStrategy<T>;
   readonly desireStrategy: DesireInferenceStrategy<T>;
+  /** Predicts at the intentional stance. */
   readonly rationalizer: Rationalizer<T>;
+  /** Predicts at the design stance. Omitted: the adapter skips that stance. */
+  readonly designPredictor?: StancePredictor<T>;
+  /** Predicts at the physical stance. Omitted: the adapter skips that stance. */
+  readonly physicalPredictor?: StancePredictor<T>;
   readonly accuracy: (predicted: T, actual: T) => number;
+  /** Windowed accuracy below which a stance demotes; also the level a higher stance must reach to promote. */
   readonly demotionThreshold: number;
   readonly windowSize: number;
 }
 
 /**
- * The result of one interpretation cycle.
+ * The result of one interpretation cycle. `prediction` comes from the
+ * current stance's predictor.
  */
 export interface InterpretResult<T> {
   readonly belief: Belief<T>;
@@ -123,10 +121,12 @@ export interface InterpretResult<T> {
 }
 
 /**
- * The Intentional Stance Adapter — wraps any system and attributes
- * beliefs, desires, and intentions to it from observed behavior.
+ * The Intentional Stance Adapter: wraps any system, attributes beliefs
+ * and desires to it from observed behavior, and predicts its behavior
+ * with the predictor of its current stance.
  *
- * ANTI-CARTESIAN: purely observational, NO side effects on wrapped system.
+ * `scorePrediction` and `lastAccuracy` report the accuracy of the
+ * current stance's prediction.
  */
 export interface IntentionalStanceAdapter<T> {
   interpret(): InterpretResult<T>;
@@ -136,33 +136,23 @@ export interface IntentionalStanceAdapter<T> {
 }
 
 // ---------------------------------------------------------------------------
-// Stance hierarchy
-// ---------------------------------------------------------------------------
-
-const STANCE_ORDER: readonly StanceLevel[] = [
-  'physical',
-  'design',
-  'intentional',
-];
-
-function stanceIndex(level: StanceLevel): number {
-  return STANCE_ORDER.indexOf(level);
-}
-
-// ---------------------------------------------------------------------------
 // Belief inference strategies
 // ---------------------------------------------------------------------------
 
 /**
- * Simplest belief: the most recent observation IS the belief.
- * Confidence is always 1 (single observation, no uncertainty).
+ * Simplest belief: the most recent observation is the belief, with
+ * confidence 1.
+ *
+ * @param clock - Source of `inferredAt`. Default: `Date.now`.
  */
-export function latestOutputBelief<T>(): BeliefInferenceStrategy<T> {
+export function latestOutputBelief<T>(
+  clock: () => number = Date.now
+): BeliefInferenceStrategy<T> {
   return {
     infer(observation: T): Belief<T> {
       return {
         content: observation,
-        inferredAt: Date.now(),
+        inferredAt: clock(),
         confidence: 1,
       };
     },
@@ -174,10 +164,13 @@ export function latestOutputBelief<T>(): BeliefInferenceStrategy<T> {
  * and returns the average as the belief content.
  *
  * Confidence increases as observations fill the window.
+ *
+ * @param clock - Source of `inferredAt`. Default: `Date.now`.
  */
 export function trendBelief<T>(
   windowSize: number,
-  average: (values: T[]) => T
+  average: (values: T[]) => T,
+  clock: () => number = Date.now
 ): BeliefInferenceStrategy<T> {
   const window: T[] = [];
 
@@ -190,7 +183,7 @@ export function trendBelief<T>(
 
       return {
         content: average(window),
-        inferredAt: Date.now(),
+        inferredAt: clock(),
         confidence: Math.min(window.length / windowSize, 1),
       };
     },
@@ -202,27 +195,31 @@ export function trendBelief<T>(
 // ---------------------------------------------------------------------------
 
 /**
- * Infers desire from the direction of change between observations.
+ * Infers desire from the direction of change between numeric
+ * observations.
  *
- * Projects continuation: if the system is heading in direction d,
- * the attributed desire is to continue in that direction.
+ * Projects continuation: the desired value is the observation moved one
+ * more step in its current direction. The first observation yields
+ * itself with strength 0.
  *
- * @param direction - Computes scalar direction from (current, previous)
+ * @param direction - Computes the signed step from (current, previous)
  * @param threshold - Minimum magnitude for a non-zero desire strength
+ * @param clock - Source of `inferredAt`. Default: `Date.now`.
  */
-export function directionalDesire<T>(
-  direction: (curr: T, prev: T) => number,
-  threshold = 0
-): DesireInferenceStrategy<T> {
-  let previous: T | undefined;
+export function directionalDesire(
+  direction: (curr: number, prev: number) => number,
+  threshold = 0,
+  clock: () => number = Date.now
+): DesireInferenceStrategy<number> {
+  let previous: number | undefined;
 
   return {
-    infer(observation: T): Desire<T> {
+    infer(observation: number): Desire<number> {
       if (previous === undefined) {
         previous = observation;
         return {
           content: observation,
-          inferredAt: Date.now(),
+          inferredAt: clock(),
           strength: 0,
         };
       }
@@ -234,8 +231,8 @@ export function directionalDesire<T>(
       const active = magnitude >= threshold;
 
       return {
-        content: (observation as number) + dir as unknown as T,
-        inferredAt: Date.now(),
+        content: observation + dir,
+        inferredAt: clock(),
         strength: active ? Math.min(magnitude / Math.max(threshold, 1), 1) : 0,
       };
     },
@@ -246,9 +243,11 @@ export function directionalDesire<T>(
  * Infers desire to minimize error. Larger errors produce stronger desires.
  *
  * @param extractError - Extracts error magnitude from observation
+ * @param clock - Source of `inferredAt`. Default: `Date.now`.
  */
 export function errorMinimizationDesire<T>(
-  extractError: (observation: T) => number
+  extractError: (observation: T) => number,
+  clock: () => number = Date.now
 ): DesireInferenceStrategy<T> {
   return {
     infer(observation: T): Desire<T> {
@@ -256,7 +255,7 @@ export function errorMinimizationDesire<T>(
 
       return {
         content: observation,
-        inferredAt: Date.now(),
+        inferredAt: clock(),
         strength: error / (1 + error),
       };
     },
@@ -296,13 +295,23 @@ export function linearRationalizer<T>(
 /**
  * Create an Intentional Stance Adapter.
  *
- * The adapter is purely observational: it reads from the BehaviorTap,
- * attributes beliefs and desires, makes predictions, and tracks accuracy.
- * It NEVER writes back to the wrapped system.
+ * Each cycle the adapter reads the BehaviorTap, attributes a belief and
+ * a desire, and predicts with the predictor of its current stance: the
+ * rationalizer (intentional), `designPredictor` (design) or
+ * `physicalPredictor` (physical). The prediction carries that stance.
  *
- * Stance demotion is mechanical: when prediction accuracy over the
- * sliding window drops below the threshold, stance demotes one level.
- * When accuracy exceeds the threshold, stance promotes one level.
+ * The adapter starts at the intentional stance and moves one stance at
+ * a time among those with a predictor. A stance without a predictor is
+ * skipped; demotion stops at the lowest supplied one.
+ *
+ * - Demotion: the current stance's accuracy, averaged over a full
+ *   window, falls below `demotionThreshold`.
+ * - Promotion: while demoted, the adapter also scores the next higher
+ *   stance's predictor each cycle and promotes when that accuracy,
+ *   averaged over a full window, reaches `demotionThreshold`. Promotion
+ *   takes precedence over demotion.
+ *
+ * Every stance change empties both windows.
  *
  * Maps to the mentalizing network: rTPJ (beliefs), mPFC (desires),
  * dmPFC (rationality), anterior insula/dACC (demotion).
@@ -310,24 +319,74 @@ export function linearRationalizer<T>(
 export function createIntentionalStanceAdapter<T>(
   config: IntentionalStanceConfig<T>
 ): IntentionalStanceAdapter<T> {
-  let stance: StanceLevel = 'intentional';
+  const { rationalizer, designPredictor, physicalPredictor } = config;
+
+  // Supplied stances, lowest first.
+  const hierarchy: {
+    readonly stance: StanceLevel;
+    readonly predict: (
+      observation: T,
+      belief: Belief<T>,
+      desire: Desire<T>
+    ) => Omit<StancePrediction<T>, 'stance'>;
+  }[] = [];
+  if (physicalPredictor) {
+    hierarchy.push({
+      stance: 'physical',
+      predict: (observation) => physicalPredictor.predict(observation),
+    });
+  }
+  if (designPredictor) {
+    hierarchy.push({
+      stance: 'design',
+      predict: (observation) => designPredictor.predict(observation),
+    });
+  }
+  hierarchy.push({
+    stance: 'intentional',
+    predict: (_observation, belief, desire) =>
+      rationalizer.predict(belief, desire),
+  });
+
+  let level = hierarchy.length - 1;
   let lastPrediction: T | undefined;
+  let higherPrediction: T | undefined;
   let currentAccuracy = 1;
   const accuracyWindow: number[] = [];
+  const higherAccuracyWindow: number[] = [];
+
+  function record(window: number[], score: number): void {
+    window.push(score);
+    if (window.length > config.windowSize) {
+      window.shift();
+    }
+  }
+
+  /** Average of a full window; undefined until the window fills. */
+  function windowAverage(window: number[]): number | undefined {
+    if (window.length < config.windowSize) return undefined;
+    return window.reduce((a, b) => a + b, 0) / window.length;
+  }
+
+  function moveTo(next: number): void {
+    level = next;
+    higherPrediction = undefined;
+    accuracyWindow.length = 0;
+    higherAccuracyWindow.length = 0;
+  }
 
   function updateStance(): void {
-    if (accuracyWindow.length < config.windowSize) return;
+    const higher = windowAverage(higherAccuracyWindow);
+    const current = windowAverage(accuracyWindow);
 
-    const windowAvg =
-      accuracyWindow.reduce((a, b) => a + b, 0) / accuracyWindow.length;
-
-    const idx = stanceIndex(stance);
-    if (windowAvg < config.demotionThreshold && idx > 0) {
-      stance = STANCE_ORDER[idx - 1];
-      accuracyWindow.length = 0; // reset window after stance change
-    } else if (windowAvg >= config.demotionThreshold && idx < STANCE_ORDER.length - 1) {
-      stance = STANCE_ORDER[idx + 1];
-      accuracyWindow.length = 0;
+    if (higher !== undefined && higher >= config.demotionThreshold) {
+      moveTo(level + 1);
+    } else if (
+      current !== undefined &&
+      current < config.demotionThreshold &&
+      level > 0
+    ) {
+      moveTo(level - 1);
     }
   }
 
@@ -336,9 +395,19 @@ export function createIntentionalStanceAdapter<T>(
       const observation = config.tap.observe();
       const belief = config.beliefStrategy.infer(observation);
       const desire = config.desireStrategy.infer(observation);
-      const prediction = config.rationalizer.predict(belief, desire);
 
+      const predictAt = (index: number): StancePrediction<T> => {
+        const { stance, predict } = hierarchy[index];
+        const { prediction, confidence } = predict(observation, belief, desire);
+        return { prediction, stance, confidence };
+      };
+
+      const prediction = predictAt(level);
       lastPrediction = prediction.prediction;
+      higherPrediction =
+        level + 1 < hierarchy.length
+          ? predictAt(level + 1).prediction
+          : undefined;
 
       return { belief, desire, prediction };
     },
@@ -348,10 +417,10 @@ export function createIntentionalStanceAdapter<T>(
 
       const score = config.accuracy(lastPrediction, actual);
       currentAccuracy = score;
+      record(accuracyWindow, score);
 
-      accuracyWindow.push(score);
-      if (accuracyWindow.length > config.windowSize) {
-        accuracyWindow.shift();
+      if (higherPrediction !== undefined) {
+        record(higherAccuracyWindow, config.accuracy(higherPrediction, actual));
       }
 
       updateStance();
@@ -359,7 +428,7 @@ export function createIntentionalStanceAdapter<T>(
     },
 
     currentStance(): StanceLevel {
-      return stance;
+      return hierarchy[level].stance;
     },
 
     lastAccuracy(): number {
@@ -377,18 +446,17 @@ export function createIntentionalStanceAdapter<T>(
  *
  * Maps to ACCg social prediction error (Apps et al. 2016):
  * the adapter reports its own accuracy, Observer detects divergences.
+ *
+ * @param clock - Source of `timestamp`. Default: `Date.now`.
  */
 export function stanceAsSelfReport<T>(
-  adapter: IntentionalStanceAdapter<T>
+  adapter: IntentionalStanceAdapter<T>,
+  clock: () => number = Date.now
 ): SelfReport<number> {
   return {
     content: adapter.lastAccuracy(),
     source: 'intentional-stance-adapter',
-    timestamp: Date.now(),
+    timestamp: clock(),
     confidence: adapter.lastAccuracy(),
   };
 }
-
-// ---------------------------------------------------------------------------
-// Pattern descriptor
-// ---------------------------------------------------------------------------

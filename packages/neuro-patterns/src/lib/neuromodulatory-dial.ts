@@ -5,14 +5,12 @@
 /**
  * The four ascending modulatory channels.
  *
- * ARCHITECTURAL NOTE: the existence of multiple interacting channels
- * is load-bearing (a single channel cannot model cross-channel
- * dynamics like DA-NE reciprocal inhibition). The specific number
- * four and the specific identities (DA/NE/ACh/5-HT) are empirically
- * motivated by well-characterized ascending modulatory systems, but
- * are not architecturally necessary — a three- or five-channel Dial
- * would be structurally identical. The DialController iterates over
- * the CHANNELS array and is agnostic to its length.
+ * The channel set is closed: this union, {@link CHANNELS} and the
+ * per-channel records in {@link DialConfig} all name exactly these four.
+ * Multiple interacting channels are load-bearing: a single channel
+ * cannot model cross-channel dynamics such as DA → NE inhibition.
+ * The identities (DA/NE/ACh/5-HT) follow the well-characterized
+ * ascending modulatory systems.
  */
 export type ModulatorChannel =
   | 'dopamine'
@@ -57,21 +55,28 @@ export interface ModulatorDrive {
 
 /**
  * Maps one channel to one target parameter — the minimal composition unit.
- * The gain function is a pure transformation: effective level → parameter adjustment.
- * It carries NO interpretive power over the parameter's meaning.
+ * Each tick the controller calls `apply` with the channel's effective level;
+ * `apply` writes the parameter.
  */
 export interface GainFunction {
+  /** Channel whose effective level is passed to `apply`. */
   channel: ModulatorChannel;
+  /** Label naming the parameter `apply` writes. The controller ignores it. */
   targetParam: string;
   apply(effectiveLevel: number): void;
 }
 
 /**
- * Cross-channel interaction rule. Models reciprocal connections between
- * modulatory nuclei (e.g., VTA↔LC, LC↔DRN).
+ * Cross-channel interaction rule: one direction of a projection between
+ * modulatory nuclei (e.g., VTA → LC). A reciprocal connection takes two rules.
  */
 export interface CrossChannelRule {
+  /** Channel whose effective level is passed to `interact`. */
   source: ModulatorChannel;
+  /**
+   * Label naming the channel the rule drives. The controller ignores it
+   * and applies the returned drive to that drive's `channel`.
+   */
   target: ModulatorChannel;
   interact(sourceEffective: number): ModulatorDrive;
 }
@@ -162,6 +167,15 @@ export function createDialController(config: DialConfig): DialController {
   const pendingDrives: ModulatorDrive[] = [];
   const gains: GainFunction[] = [...config.gains];
 
+  function applyDrive(d: ModulatorDrive): void {
+    const channel = state[d.channel];
+    if (d.mode === 'tonic') {
+      channel.tonic = clamp(channel.tonic + d.magnitude, 0, 1);
+    } else {
+      channel.phasic = clamp(channel.phasic + d.magnitude, -1, 1);
+    }
+  }
+
   return {
     get state() {
       return state;
@@ -174,42 +188,17 @@ export function createDialController(config: DialConfig): DialController {
     tick(): void {
       // 1. Apply pending drives
       for (const d of pendingDrives) {
-        if (d.mode === 'tonic') {
-          state[d.channel].tonic = clamp(
-            state[d.channel].tonic + d.magnitude,
-            0,
-            1
-          );
-        } else {
-          state[d.channel].phasic = clamp(
-            state[d.channel].phasic + d.magnitude,
-            -1,
-            1
-          );
-        }
+        applyDrive(d);
       }
       pendingDrives.length = 0;
 
-      // 2. Cross-channel interactions (single pass — no cascade)
-      const interactionDrives: ModulatorDrive[] = [];
-      for (const rule of config.interactions) {
-        const sourceEff = state[rule.source].effective;
-        interactionDrives.push(rule.interact(sourceEff));
-      }
+      // 2. Cross-channel interactions (single pass — no cascade):
+      // every rule reads its source before any interaction drive is applied
+      const interactionDrives = config.interactions.map((rule) =>
+        rule.interact(state[rule.source].effective)
+      );
       for (const d of interactionDrives) {
-        if (d.mode === 'tonic') {
-          state[d.channel].tonic = clamp(
-            state[d.channel].tonic + d.magnitude,
-            0,
-            1
-          );
-        } else {
-          state[d.channel].phasic = clamp(
-            state[d.channel].phasic + d.magnitude,
-            -1,
-            1
-          );
-        }
+        applyDrive(d);
       }
 
       // 3. Homeostatic drift toward set-points
@@ -245,10 +234,10 @@ export function createDialController(config: DialConfig): DialController {
 // ---------------------------------------------------------------------------
 
 /**
- * Neurobiologically plausible defaults for the four channels.
+ * Illustrative defaults for the four channels.
  *
- * Set-points reflect resting-state tonic firing rates (normalized).
- * Decay rates model the different timescales of phasic responses.
+ * Each channel starts at its homeostatic set-point.
+ * The values are unsourced.
  */
 export function createDefaultDialConfig(): DialConfig {
   return {
@@ -280,10 +269,11 @@ export function createDefaultDialConfig(): DialConfig {
 // ---------------------------------------------------------------------------
 
 /**
- * DA-NE reciprocal interaction.
+ * DA → NE inhibition. One direction: NE does not drive DA.
  *
- * High DA suppresses NE (phasic inhibition), implementing the
- * exploitation/exploration trade-off at the modulatory level.
+ * DA above 0.5 drives NE phasic down, DA below 0.5 drives it up,
+ * implementing the exploitation/exploration trade-off at the
+ * modulatory level.
  *
  * Brain mapping: VTA → LC projections (Sara 2009).
  */
@@ -305,9 +295,9 @@ export function daNEReciprocal(): CrossChannelRule {
 }
 
 /**
- * NE-5HT antagonism.
+ * NE → 5-HT inhibition. One direction: 5-HT does not drive NE.
  *
- * High NE suppresses 5-HT (urgency overrides patience).
+ * NE above 0.4 drives 5-HT phasic down (urgency overrides patience).
  *
  * Brain mapping: LC → DRN inhibitory projections (Haddjeri et al. 1997).
  */
@@ -328,12 +318,12 @@ export function ne5HTAntagonism(): CrossChannelRule {
 }
 
 /**
- * DA-5HT opponency.
+ * DA → 5-HT inhibition. One direction: 5-HT does not drive DA.
  *
- * DA and 5-HT antagonize each other: DA promotes impulsive reward-seeking,
- * 5-HT promotes patient waiting. High DA suppresses 5-HT.
+ * DA promotes impulsive reward-seeking, 5-HT promotes patient waiting.
+ * DA above 0.5 drives 5-HT phasic down.
  *
- * Brain mapping: VTA → DRN mutual inhibition (Daw et al. 2002).
+ * Brain mapping: DA/5-HT opponency (Daw et al. 2002).
  */
 export function da5HTOpponency(): CrossChannelRule {
   return {
@@ -356,9 +346,32 @@ export function da5HTOpponency(): CrossChannelRule {
 // ---------------------------------------------------------------------------
 
 /**
+ * Gain function mapping effective level 0 → `atZero` and 1 → `atOne`,
+ * linearly, clamped to the range between them.
+ */
+function linearGain(
+  channel: ModulatorChannel,
+  targetParam: string,
+  set: (value: number) => void,
+  atZero: number,
+  atOne: number
+): GainFunction {
+  const lo = Math.min(atZero, atOne);
+  const hi = Math.max(atZero, atOne);
+  return {
+    channel,
+    targetParam,
+    apply(effective: number): void {
+      set(clamp(atZero + effective * (atOne - atZero), lo, hi));
+    },
+  };
+}
+
+/**
  * DA → Pandemonium softmax temperature.
  *
- * High DA sharpens competition (exploitation); low DA broadens it (exploration).
+ * Effective DA 0 sets `max`, 1 sets `min`: high DA sharpens competition
+ * (exploitation); low DA broadens it (exploration).
  *
  * Brain mapping: DA reward prediction error modulates corticostriatal
  * competition (Schultz, Dayan & Montague 1997).
@@ -368,22 +381,14 @@ export function dopamineToPandemoniumTemperature(
   min: number,
   max: number
 ): GainFunction {
-  return {
-    channel: 'dopamine',
-    targetParam: 'pandemonium.temperature',
-    apply(effective: number): void {
-      // High DA → low temperature (sharp), low DA → high temperature (broad)
-      const temp = max - effective * (max - min);
-      setTemp(clamp(temp, min, max));
-    },
-  };
+  return linearGain('dopamine', 'pandemonium.temperature', setTemp, max, min);
 }
 
 /**
  * NE → Predictive Loop precision weighting.
  *
- * High NE increases precision (tighter error-based updating);
- * low NE loosens precision (more tolerant of prediction errors).
+ * Effective NE 0 sets `min`, 1 sets `max`: high NE increases precision
+ * (tighter error-based updating); low NE loosens it.
  *
  * Brain mapping: LC-NE modulates sensory gain and precision
  * (Aston-Jones & Cohen 2005).
@@ -393,21 +398,21 @@ export function norepinephrineToPrecisionGain(
   min: number,
   max: number
 ): GainFunction {
-  return {
-    channel: 'norepinephrine',
-    targetParam: 'predictiveLoop.precision',
-    apply(effective: number): void {
-      const gain = min + effective * (max - min);
-      setGain(clamp(gain, min, max));
-    },
-  };
+  return linearGain(
+    'norepinephrine',
+    'predictiveLoop.precision',
+    setGain,
+    min,
+    max
+  );
 }
 
 /**
  * ACh → Adaptive Repertoire Hebbian learning rate.
  *
- * High ACh increases plasticity (faster weight changes);
- * low ACh reduces it (stable weights, retrieval-dominant).
+ * Effective ACh 0 sets `min`, 1 sets `max`: high ACh increases plasticity
+ * (faster weight changes); low ACh reduces it (stable weights,
+ * retrieval-dominant).
  *
  * Brain mapping: Basal forebrain cholinergic modulation of
  * cortical plasticity (Hasselmo 2006; Yu & Dayan 2005).
@@ -417,21 +422,21 @@ export function acetylcholineToLearningRate(
   min: number,
   max: number
 ): GainFunction {
-  return {
-    channel: 'acetylcholine',
-    targetParam: 'repertoire.learningRate',
-    apply(effective: number): void {
-      const lr = min + effective * (max - min);
-      setLR(clamp(lr, min, max));
-    },
-  };
+  return linearGain(
+    'acetylcholine',
+    'repertoire.learningRate',
+    setLR,
+    min,
+    max
+  );
 }
 
 /**
  * 5-HT → Memory Consolidation temporal window.
  *
- * High 5-HT broadens the temporal window (patient, long-horizon consolidation);
- * low 5-HT narrows it (impulsive, recent-only consolidation).
+ * Effective 5-HT 0 sets `min`, 1 sets `max`: high 5-HT broadens the
+ * temporal window (patient, long-horizon consolidation); low 5-HT narrows
+ * it (impulsive, recent-only consolidation).
  *
  * Brain mapping: Dorsal raphe 5-HT modulates temporal discounting
  * (Miyazaki et al. 2014; Daw et al. 2002).
@@ -441,16 +446,11 @@ export function serotoninToTemporalWindow(
   min: number,
   max: number
 ): GainFunction {
-  return {
-    channel: 'serotonin',
-    targetParam: 'memoryConsolidation.temporalWindow',
-    apply(effective: number): void {
-      const window = min + effective * (max - min);
-      setWindow(clamp(window, min, max));
-    },
-  };
+  return linearGain(
+    'serotonin',
+    'memoryConsolidation.temporalWindow',
+    setWindow,
+    min,
+    max
+  );
 }
-
-// ---------------------------------------------------------------------------
-// Pattern descriptor
-// ---------------------------------------------------------------------------
