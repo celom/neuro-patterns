@@ -7,6 +7,7 @@ import type {
   Broadcast,
   CompetitionTrace,
   CounterfactualOutcome,
+  CrossCheckResult,
   Divergence,
   ModulatorChannel,
   ModulatorState,
@@ -31,6 +32,11 @@ export interface TickTrace<T> {
 
   /** Raw input from domain adapter. */
   percept: T;
+  /**
+   * Repertoire cross-check of `percept`. Later stages see its output when
+   * `contributors > 0`, else `percept`.
+   */
+  repertoire: CrossCheckResult<T>;
   /** Afferent transducer appraisal output (null if no transducer). */
   appraisal: AppraisalSignals | null;
   /** Top-level prediction from hierarchy (null if no hierarchy). */

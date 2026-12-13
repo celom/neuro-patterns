@@ -14,7 +14,9 @@ import {
   createExperienceBuffer,
   createPandemonium,
   createPredictiveHierarchy,
+  createRepertoire,
   createWorkspace,
+  weightedAverageCrossCheck,
   winnerTakeAll,
 } from '@celom/neuro-patterns';
 import { createCognitiveLoop } from './cognitive-loop.js';
@@ -542,5 +544,56 @@ describe('counterfactual wiring', () => {
     ).run(2);
 
     expect(engine.calls.map((c) => c.context.recentDivergences)).toEqual([[], [0.4, 0.7]]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Perception ensemble
+// ---------------------------------------------------------------------------
+
+describe('perception ensemble', () => {
+  /** Members read x + 2 and x + 4 at equal weight: the weighted average is x + 3. */
+  const offsetRepertoire = () =>
+    createRepertoire<number, number>({
+      members: [2, 4].map((offset) => ({
+        id: `offset-${offset}`,
+        contribute: (x: number) => ({ output: x + offset, weight: 1, memberId: `offset-${offset}` }),
+      })),
+      aggregator: weightedAverageCrossCheck(),
+    });
+
+  it('every later stage sees the combined output; the trace keeps the raw percept', () => {
+    const transduced: number[] = [];
+    const transducer: AfferentTransducer<number> = {
+      transduce(input) {
+        transduced.push(input);
+        return { drives: [], salience: 0, demonModifiers: {}, appraisalErrors: [] };
+      },
+      get lastDrafts() {
+        return [];
+      },
+    };
+    const adapter = fixedAdapter(5);
+    const trace = createCognitiveLoop(
+      createTopology(adapter)
+        .withRepertoire(offsetRepertoire())
+        .withTransducer(transducer)
+        .withPrediction(createPredictiveHierarchy([numericLayer(4)]))
+        .build(),
+    ).tick();
+
+    expect(trace.percept).toBe(5);
+    expect(trace.repertoire).toMatchObject({ output: 8, contributors: 2 });
+    expect(transduced).toEqual([8]);
+    // Layer at state 4 against the combined input 8
+    expect(trace.predictionErrors).toEqual([4]);
+  });
+
+  it('without a repertoire, later stages see the raw percept', () => {
+    const adapter = fixedAdapter(5);
+    const trace = createCognitiveLoop(createTopology(adapter).build()).tick();
+
+    expect(trace.repertoire.contributors).toBe(0);
+    expect(adapter.outputs).toEqual([5]);
   });
 });

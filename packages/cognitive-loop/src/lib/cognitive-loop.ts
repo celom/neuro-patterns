@@ -15,6 +15,7 @@ import type {
   Broadcast,
   CompetitionTrace,
   CounterfactualOutcome,
+  CrossCheckResult,
   Divergence,
   GenerationContext,
   ModulatorChannel,
@@ -72,19 +73,27 @@ export function createCognitiveLoop<T>(
       consolidationLoop,
       counterfactualEngine,
       intentionalStance,
+      repertoire,
     } = topology;
 
     // -----------------------------------------------------------------------
     // 1. PERCEIVE — read from environment
     // -----------------------------------------------------------------------
-    const percept = adapter.perceive();
+    const raw = adapter.perceive();
     bus.emit({
-      content: percept,
+      content: raw,
       source: 'adapter',
       stage: 'perceive',
       salience: 0.5,
       timestamp: 0,
     });
+
+    // -----------------------------------------------------------------------
+    // 1b. CROSS-CHECK — the repertoire combines member readings of the input
+    // -----------------------------------------------------------------------
+    // Every later stage sees the combined output; the raw input when no member contributes.
+    const ensemble: CrossCheckResult<T> = repertoire.crossCheck(raw);
+    const percept = ensemble.contributors > 0 ? ensemble.output : raw;
 
     // -----------------------------------------------------------------------
     // 2. PREDICT — run predictive hierarchy
@@ -167,7 +176,7 @@ export function createCognitiveLoop<T>(
     }
 
     // -----------------------------------------------------------------------
-    // 7. DELIBERATE — counterfactuals + intentional stance + repertoire
+    // 7. DELIBERATE — counterfactuals + intentional stance
     // -----------------------------------------------------------------------
 
     const generationContext: GenerationContext<T> = {
@@ -206,7 +215,7 @@ export function createCognitiveLoop<T>(
     // 1. Broadcast winner (if workspace ignited)
     // 2. Top competition bid (if pandemonium ran)
     // 3. Prediction (if hierarchy ran)
-    // 4. Raw percept (fallback)
+    // 4. Percept (fallback)
     let action: T;
     if (broadcast) {
       action = broadcast.content;
@@ -240,7 +249,8 @@ export function createCognitiveLoop<T>(
     const tickTrace: TickTrace<T> = {
       tickNumber: currentTick,
       timestamp: startTime,
-      percept,
+      percept: raw,
+      repertoire: ensemble,
       appraisal,
       prediction,
       predictionErrors,

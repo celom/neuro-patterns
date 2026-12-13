@@ -7,11 +7,11 @@ A tick-based cognitive architecture that wires 12 [neuro-patterns](../neuro-patt
 Each tick is one "moment of experience":
 
 ```
-perceive → predict → surprise → modulate → compete →
+perceive → cross-check → predict → surprise → modulate → compete →
 broadcast → deliberate → observe → narrate → act → consolidate
 ```
 
-This is not a pipeline. The Global Workspace broadcast is the synchronization bottleneck — the only point where all subsystems share context. Before broadcast, stages run in parallel-style (perception, prediction, appraisal, modulation, competition). After broadcast, deliberation stages (counterfactuals, theory of mind, metacognition, narrative) operate on the shared representation. Action selection follows a priority chain with no central decision-maker.
+This is not a pipeline. The Global Workspace broadcast is the synchronization bottleneck — the only point where all subsystems share context. Before broadcast, stages run in parallel-style (perception, cross-check, prediction, appraisal, modulation, competition). After broadcast, deliberation stages (counterfactuals, theory of mind, metacognition, narrative) operate on the shared representation. Action selection follows a priority chain with no central decision-maker.
 
 The architecture implements three theories simultaneously:
 
@@ -56,17 +56,18 @@ Every pattern is optional. Omit any `.with*()` call and that slot gets a no-op d
 
 ### The tick cycle
 
-Each of the 11 stages maps to one or more neuro-patterns:
+Each of the 12 stages maps to one or more neuro-patterns:
 
 | Stage | Pattern(s) | What happens |
 |---|---|---|
 | **Perceive** | Domain Adapter | Read raw input from the environment |
+| **Cross-check** | Adaptive Repertoire | Combine the members' readings of the input; later stages see the combined output, or the raw input when no member contributes |
 | **Predict** | Predictive Loop | Generate top-down prediction, compute error signals |
 | **Surprise** | Afferent Transducer | Appraise input across 5 dimensions (valence, arousal, novelty, goal-relevance, conflict) |
 | **Modulate** | Neuromodulatory Dial | Apply drives from appraisal, adjust gain functions across all patterns |
 | **Compete** | Pandemonium Engine | Run competing interpretations, select winners via inhibition |
 | **Broadcast** | Global Workspace | Highest-salience signal wins workspace access, disseminated to all subscribers |
-| **Deliberate** | Counterfactual Engine, Intentional Stance, Adaptive Repertoire | Explore "what if?" from the actual state `select` picks (default: the bottom layer's state), model other agents' beliefs/desires, select from learned strategies |
+| **Deliberate** | Counterfactual Engine, Intentional Stance | Explore "what if?" from the actual state `select` picks (default: the bottom layer's state), model other agents' beliefs/desires |
 | **Observe** | Heterophenomenological Observer | Detect divergences between self-reports and observations |
 | **Narrate** | Narrative Self Aggregator | Reconstruct a coherent self-model from episodic traces |
 | **Act** | Domain Adapter | Enact the selected action into the environment |
@@ -79,7 +80,7 @@ No homunculus decides what to do. Action follows a priority chain:
 1. **Broadcast winner** — if the workspace ignited, its content becomes the action
 2. **Top competition bid** — if pandemonium ran but workspace didn't ignite
 3. **Prediction** — if the hierarchy produced a non-trivial output
-4. **Raw percept** — fallback (echo input)
+4. **Percept** — fallback (echo the cross-checked input)
 
 ### Topology builder
 
@@ -102,6 +103,8 @@ createTopology(adapter)
   .build()
 ```
 
+To let acetylcholine set the repertoire's learning rate, register `acetylcholineToLearningRate(repertoire.setLearningRate, min, max)` on the dial.
+
 ### Tick trace
 
 Every tick produces a `TickTrace<T>` — a complete, inspectable record of the cognitive cycle:
@@ -110,7 +113,8 @@ Every tick produces a `TickTrace<T>` — a complete, inspectable record of the c
 interface TickTrace<T> {
   tickNumber: number;
   timestamp: number;
-  percept: T;
+  percept: T;                    // raw, before cross-check
+  repertoire: CrossCheckResult<T>;
   appraisal: AppraisalSignals | null;
   prediction: T | null;
   predictionErrors: T[] | null;
