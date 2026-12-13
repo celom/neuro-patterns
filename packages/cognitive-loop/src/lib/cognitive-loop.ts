@@ -18,6 +18,7 @@ import type {
   CrossCheckResult,
   Divergence,
   GenerationContext,
+  InterpretResult,
   ModulatorChannel,
   ModulatorState,
   NarrativeState,
@@ -192,8 +193,12 @@ export function createCognitiveLoop<T>(
         generationContext,
       );
 
-    // Intentional stance — model other agents
-    intentionalStance.interpret();
+    // Intentional stance: score the last prediction against the tapped
+    // system's behavior now, then predict its next behavior.
+    if (topology.stanceTap) {
+      intentionalStance.scorePrediction(topology.stanceTap.observe());
+    }
+    const interpretation: InterpretResult<T> = intentionalStance.interpret();
 
     // -----------------------------------------------------------------------
     // 8. OBSERVE — metacognitive self-monitoring
@@ -258,12 +263,18 @@ export function createCognitiveLoop<T>(
       competitionTrace,
       broadcast,
       counterfactuals,
+      interpretation,
       divergences,
       narrativeState,
       action,
       signals: bus.all(),
       durationMs: Date.now() - startTime,
     };
+
+    // The next tick's `observe` scores what the feed returns.
+    const feed = topology.observerFeed?.(tickTrace);
+    feed?.reports.forEach((report) => observer.collectReport(report));
+    feed?.observations.forEach((observation) => observer.collectObservation(observation));
 
     tickCount++;
 

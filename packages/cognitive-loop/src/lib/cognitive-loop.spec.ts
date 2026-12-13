@@ -8,10 +8,12 @@ import type {
   PredictiveLayer,
 } from '@celom/neuro-patterns';
 import {
+  absoluteDivergence,
   createConsolidationLoop,
   createDefaultDialConfig,
   createDialController,
   createExperienceBuffer,
+  createObserver,
   createPandemonium,
   createPredictiveHierarchy,
   createRepertoire,
@@ -20,7 +22,7 @@ import {
   winnerTakeAll,
 } from '@celom/neuro-patterns';
 import { createCognitiveLoop } from './cognitive-loop.js';
-import { noopObserver } from './defaults.js';
+import { noopIntentionalStance, noopObserver } from './defaults.js';
 import type { DomainAdapter } from './domain-adapter.js';
 import { createTopology } from './topology.js';
 
@@ -595,5 +597,54 @@ describe('perception ensemble', () => {
 
     expect(trace.repertoire.contributors).toBe(0);
     expect(adapter.outputs).toEqual([5]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Observer feed and stance scoring
+// ---------------------------------------------------------------------------
+
+describe('observer feed', () => {
+  it("the next tick's observe scores what the feed returns", () => {
+    const observer = createObserver<number>({ strategy: absoluteDivergence(0) });
+    // Report the action; observe percept + 1, so each tick's pair diverges by 1.
+    const traces = createCognitiveLoop(
+      createTopology(fixedAdapter(5))
+        .withObserver(observer, (trace) => ({
+          reports: [{ content: trace.action, source: 'loop', timestamp: trace.tickNumber, confidence: 1 }],
+          observations: [{ content: trace.percept + 1, probe: 'offset', timestamp: trace.tickNumber }],
+        }))
+        .build(),
+    ).run(2);
+
+    expect(traces[0].divergences).toEqual([]);
+    expect(traces[1].divergences.map((d) => d.magnitude)).toEqual([1]);
+  });
+});
+
+describe('intentional stance scoring', () => {
+  it("scores the last prediction against the tap before each interpret; the trace keeps the interpretation", () => {
+    const calls: string[] = [];
+    const interpretation = noopIntentionalStance<number>().interpret();
+    const stance = {
+      ...noopIntentionalStance<number>(),
+      interpret() {
+        calls.push('interpret');
+        return interpretation;
+      },
+      scorePrediction(actual: number) {
+        calls.push(`score ${actual}`);
+        return 0;
+      },
+    };
+    let behavior = 0;
+    const traces = createCognitiveLoop(
+      createTopology(fixedAdapter(5))
+        .withIntentionalStance(stance, { observe: () => ++behavior })
+        .build(),
+    ).run(2);
+
+    expect(calls).toEqual(['score 1', 'interpret', 'score 2', 'interpret']);
+    expect(traces[1].interpretation).toBe(interpretation);
   });
 });

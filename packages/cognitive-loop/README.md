@@ -67,8 +67,8 @@ Each of the 12 stages maps to one or more neuro-patterns:
 | **Modulate** | Neuromodulatory Dial | Apply drives from appraisal, adjust gain functions across all patterns |
 | **Compete** | Pandemonium Engine | Run competing interpretations, select winners via inhibition |
 | **Broadcast** | Global Workspace | Highest-salience signal wins workspace access, disseminated to all subscribers |
-| **Deliberate** | Counterfactual Engine, Intentional Stance | Explore "what if?" from the actual state `select` picks (default: the bottom layer's state), model other agents' beliefs/desires |
-| **Observe** | Heterophenomenological Observer | Detect divergences between self-reports and observations |
+| **Deliberate** | Counterfactual Engine, Intentional Stance | Explore "what if?" from the actual state `select` picks (default: the bottom layer's state), score the stance's last prediction against its tap, then attribute beliefs/desires and predict again |
+| **Observe** | Heterophenomenological Observer | Detect divergences between the self-reports and observations `feed` returned from the previous tick's trace |
 | **Narrate** | Narrative Self Aggregator | Reconstruct a coherent self-model from episodic traces |
 | **Act** | Domain Adapter | Enact the selected action into the environment |
 | **Consolidate** | Memory Consolidation Loop | Encode experience, replay for slow learning |
@@ -93,11 +93,11 @@ createTopology(adapter)
   .withCompetition(pandemonium)       // Pandemonium Engine
   .withWorkspace(workspace)           // Global Workspace
   .withDial(dial)                     // Neuromodulatory Dial
-  .withObserver(observer)             // Heterophenomenological Observer
+  .withObserver(observer, feed)       // Heterophenomenological Observer; `feed` supplies reports and observations
   .withNarrative(narrativeSelf)       // Narrative Self Aggregator
   .withConsolidation(consolidation)   // Memory Consolidation Loop
   .withCounterfactuals(engine, select) // Counterfactual Engine; `select` picks the actual state
-  .withIntentionalStance(stance)      // Intentional Stance Adapter
+  .withIntentionalStance(stance, tap) // Intentional Stance Adapter; optional `tap` (the BehaviorTap it wraps) enables scoring
   .withRepertoire(repertoire)         // Adaptive Repertoire
   .withOnTick(trace => log(trace))    // tick callback
   .build()
@@ -122,6 +122,7 @@ interface TickTrace<T> {
   competitionTrace: CompetitionTrace<T> | null;
   broadcast: Broadcast<T> | null;
   counterfactuals: CounterfactualOutcome<T>[];
+  interpretation?: InterpretResult<T>;
   divergences: Divergence<T>[];
   narrativeState: NarrativeState<T> | null;
   action: T;

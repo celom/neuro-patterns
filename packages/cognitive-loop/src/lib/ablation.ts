@@ -9,6 +9,7 @@
 
 import type {
   AfferentTransducer,
+  BehaviorTap,
   ConsolidationLoop,
   CounterfactualEngine,
   DialController,
@@ -23,7 +24,7 @@ import type {
 import { createCognitiveLoop } from './cognitive-loop.js';
 import type { DomainAdapter } from './domain-adapter.js';
 import type { TickTrace } from './tick-trace.js';
-import { createTopology } from './topology.js';
+import { createTopology, type ObserverFeed } from './topology.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -72,6 +73,10 @@ export interface AblationConfig<T> {
   actionDistance?: (a: T, b: T) => number;
   /** Norm for prediction error arrays. Defaults to average absolute value. */
   errorNorm?: (errors: T[]) => number;
+  /** Feed for the observer slot; see `withObserver`. */
+  observerFeed?: (trace: TickTrace<T>) => ObserverFeed<T>;
+  /** Tap the intentional-stance slot's adapters wrap; see `withIntentionalStance`. */
+  stanceTap?: BehaviorTap<T>;
 }
 
 export interface AblationMetrics {
@@ -137,7 +142,7 @@ function buildAndRun<T>(
     builder.withDial(config.patterns.dial());
   }
   if (includeSlots.has('observer') && config.patterns.observer) {
-    builder.withObserver(config.patterns.observer());
+    builder.withObserver(config.patterns.observer(), config.observerFeed);
   }
   if (includeSlots.has('narrative') && config.patterns.narrative) {
     builder.withNarrative(config.patterns.narrative());
@@ -152,7 +157,7 @@ function buildAndRun<T>(
     includeSlots.has('intentionalStance') &&
     config.patterns.intentionalStance
   ) {
-    builder.withIntentionalStance(config.patterns.intentionalStance());
+    builder.withIntentionalStance(config.patterns.intentionalStance(), config.stanceTap);
   }
   if (includeSlots.has('repertoire') && config.patterns.repertoire) {
     builder.withRepertoire(config.patterns.repertoire());

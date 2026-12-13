@@ -9,6 +9,7 @@ import type {
   CounterfactualOutcome,
   CrossCheckResult,
   Divergence,
+  InterpretResult,
   ModulatorChannel,
   ModulatorState,
   NarrativeState,
@@ -51,6 +52,8 @@ export interface TickTrace<T> {
   broadcast: Broadcast<T> | null;
   /** Counterfactual outcomes explored this tick. */
   counterfactuals: CounterfactualOutcome<T>[];
+  /** Intentional stance attributions and prediction, after scoring the previous prediction. */
+  interpretation?: InterpretResult<T>;
   /** Observer divergences detected this tick. */
   divergences: Divergence<T>[];
   /** Narrative state after reconstruction (null if no narrative self). */

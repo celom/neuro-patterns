@@ -4,16 +4,19 @@
 
 import type {
   AfferentTransducer,
+  BehaviorTap,
   ConsolidationLoop,
   CounterfactualEngine,
   CycleTrace,
   DialController,
   IntentionalStanceAdapter,
   NarrativeSelf,
+  Observation,
   Observer,
   Pandemonium,
   PredictiveHierarchy,
   Repertoire,
+  SelfReport,
   Workspace,
 } from '@celom/neuro-patterns';
 import {
@@ -32,6 +35,12 @@ import {
 import type { DomainAdapter } from './domain-adapter.js';
 import type { TickTrace } from './tick-trace.js';
 
+/** Reports and observations for the topology's observer. */
+export interface ObserverFeed<T> {
+  reports: SelfReport<T>[];
+  observations: Observation<T>[];
+}
+
 /**
  * Full topology of a cognitive loop — which patterns are wired in.
  *
@@ -49,6 +58,11 @@ export interface CognitiveTopology<T> {
   workspace: Workspace<T>;
   dial: DialController;
   observer: Observer<T>;
+  /**
+   * Called after act with the full trace; the next tick's `observe` scores
+   * what it returns. Absent: the loop collects nothing.
+   */
+  observerFeed?: (trace: TickTrace<T>) => ObserverFeed<T>;
   narrativeSelf: NarrativeSelf<T>;
   consolidationLoop: ConsolidationLoop<T>;
   counterfactualEngine: CounterfactualEngine<T>;
@@ -58,6 +72,12 @@ export interface CognitiveTopology<T> {
    */
   selectActualState: (trace: CycleTrace<T>, percept: T) => T;
   intentionalStance: IntentionalStanceAdapter<T>;
+  /**
+   * The tap the stance adapter wraps. Each tick the loop scores the last
+   * prediction against `observe()` before the next `interpret`. Absent:
+   * no scoring.
+   */
+  stanceTap?: BehaviorTap<T>;
   repertoire: Repertoire<T, T>;
 
   /** Optional callback invoked after each tick with the full trace. */
@@ -76,7 +96,7 @@ export interface TopologyBuilder<T> {
   withCompetition(p: Pandemonium<T, T>): TopologyBuilder<T>;
   withWorkspace(w: Workspace<T>): TopologyBuilder<T>;
   withDial(d: DialController): TopologyBuilder<T>;
-  withObserver(o: Observer<T>): TopologyBuilder<T>;
+  withObserver(o: Observer<T>, feed?: (trace: TickTrace<T>) => ObserverFeed<T>): TopologyBuilder<T>;
   withNarrative(n: NarrativeSelf<T>): TopologyBuilder<T>;
   withConsolidation(c: ConsolidationLoop<T>): TopologyBuilder<T>;
   /** `selectActualState` defaults to {@link bottomLayerState}. */
@@ -84,7 +104,8 @@ export interface TopologyBuilder<T> {
     e: CounterfactualEngine<T>,
     selectActualState?: (trace: CycleTrace<T>, percept: T) => T,
   ): TopologyBuilder<T>;
-  withIntentionalStance(a: IntentionalStanceAdapter<T>): TopologyBuilder<T>;
+  /** `tap` is the {@link BehaviorTap} `a` wraps. Omitted: no scoring. */
+  withIntentionalStance(a: IntentionalStanceAdapter<T>, tap?: BehaviorTap<T>): TopologyBuilder<T>;
   withRepertoire(r: Repertoire<T, T>): TopologyBuilder<T>;
   withOnTick(cb: (trace: TickTrace<T>) => void): TopologyBuilder<T>;
   build(): CognitiveTopology<T>;
@@ -144,8 +165,9 @@ export function createTopology<T>(
       topology.dial = d;
       return builder;
     },
-    withObserver(o) {
+    withObserver(o, feed) {
       topology.observer = o;
+      topology.observerFeed = feed;
       return builder;
     },
     withNarrative(n) {
@@ -161,8 +183,9 @@ export function createTopology<T>(
       topology.selectActualState = selectActualState;
       return builder;
     },
-    withIntentionalStance(a) {
+    withIntentionalStance(a, tap) {
       topology.intentionalStance = a;
+      topology.stanceTap = tap;
       return builder;
     },
     withRepertoire(r) {
