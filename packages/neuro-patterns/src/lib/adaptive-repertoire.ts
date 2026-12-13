@@ -53,9 +53,9 @@ export interface HebbianConfig<O> {
 
 /**
  * Move each weight toward its co-activation:
- * `weight += rate * (coactivation - weight)`, floored at 0.
- * Under sustained input, weights converge to co-activation and
- * anti-correlated members decay to 0.
+ * `weight += rate * (coactivation - weight)`. Under sustained input,
+ * weights converge to co-activation; the {@link Repertoire} floors
+ * anti-correlated members at 0.
  */
 export function hebbianDiversity<O>(
   config: HebbianConfig<O>,
@@ -67,7 +67,7 @@ export function hebbianDiversity<O>(
         const rate = gap > 0 ? config.potentiationRate : config.depressionRate;
         return {
           output: c.output,
-          weight: Math.max(0, c.weight + rate * gap),
+          weight: c.weight + rate * gap,
           memberId: c.memberId,
         };
       });
@@ -75,7 +75,7 @@ export function hebbianDiversity<O>(
   };
 }
 
-/** Holds member weights to a budget, decays stalled weights, and prunes small ones. */
+/** Prunes small weights and holds the rest to a budget. */
 export interface HomeostaticRegulator<O> {
   /** Return the contributions with regulated weights. */
   regulate(contributions: Contribution<O>[]): Contribution<O>[];
@@ -85,42 +85,26 @@ export interface HomeostaticRegulator<O> {
 export interface HomeostaticConfig {
   /** Sum the weights are rescaled to. */
   totalWeightBudget: number;
-  /** Weights below this after rescaling become 0. A diversity strategy can raise them again. */
+  /** Weights below this become 0 before rescaling. A diversity strategy can raise them again. */
   minimumWeight: number;
-  /** Factor applied to weights that did not rise since the previous call. Range (0, 1]. */
-  decayRate: number;
 }
 
 /**
- * Create a {@link HomeostaticRegulator} that remembers each member's last
- * returned weight. Each `regulate`, in order:
+ * Create a stateless {@link HomeostaticRegulator}. Each `regulate`:
  *
- * 1. Multiplies by `decayRate` each weight not above the member's last
- *    returned weight. A member's first call skips decay.
+ * 1. Sets weights below `minimumWeight` to 0.
  * 2. Rescales all weights to sum to `totalWeightBudget`, preserving
  *    ratios. Skipped when the sum is 0.
- * 3. Sets weights below `minimumWeight` to 0.
- *
- * Step 1 assumes the caller feeds the returned weights into the next
- * call, as {@link Repertoire} does. Empty input returns `[]`.
  */
 export function createHomeostaticRegulator<O>(
   config: HomeostaticConfig,
 ): HomeostaticRegulator<O> {
-  const previousWeights = new Map<string, number>();
-
   return {
     regulate(contributions: Contribution<O>[]): Contribution<O>[] {
-      if (contributions.length === 0) return [];
-
-      let regulated = contributions.map((c) => {
-        const prev = previousWeights.get(c.memberId);
-        const decayed =
-          prev !== undefined && c.weight <= prev
-            ? c.weight * config.decayRate
-            : c.weight;
-        return { ...c, weight: decayed };
-      });
+      let regulated = contributions.map((c) => ({
+        ...c,
+        weight: c.weight < config.minimumWeight ? 0 : c.weight,
+      }));
 
       const total = regulated.reduce((sum, c) => sum + c.weight, 0);
       if (total > 0) {
@@ -129,15 +113,6 @@ export function createHomeostaticRegulator<O>(
           ...c,
           weight: c.weight * scale,
         }));
-      }
-
-      regulated = regulated.map((c) => ({
-        ...c,
-        weight: c.weight < config.minimumWeight ? 0 : c.weight,
-      }));
-
-      for (const c of regulated) {
-        previousWeights.set(c.memberId, c.weight);
       }
 
       return regulated;
@@ -174,8 +149,8 @@ export interface Repertoire<I, O> {
   readonly setLearningRate: (lr: number) => void;
   /**
    * Collect contributions at the stored weights, revise the weights via
-   * the diversity strategy then the regulator, store them, and return
-   * the aggregate.
+   * the diversity strategy (scaled by the learning rate, floored at 0)
+   * then the regulator, store them, and return the aggregate.
    */
   crossCheck(input: I): CrossCheckResult<O>;
 }
@@ -219,7 +194,7 @@ export function createRepertoire<I, O>(
             const stored = weights.get(c.memberId) ?? c.weight;
             return {
               ...c,
-              weight: stored + learningRate * (c.weight - stored),
+              weight: Math.max(0, stored + learningRate * (c.weight - stored)),
             };
           });
       }
