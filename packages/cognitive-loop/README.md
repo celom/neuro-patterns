@@ -103,7 +103,10 @@ createTopology(adapter)
   .build()
 ```
 
-To let acetylcholine set the repertoire's learning rate, register `acetylcholineToLearningRate(repertoire.setLearningRate, min, max)` on the dial.
+The dial modulates other patterns only through gains registered on it; the loop wires none. For example:
+
+- Norepinephrine sets the hierarchy's precision: `norepinephrineToPrecisionGain(hierarchy.setPrecision, min, max)`.
+- Acetylcholine sets the repertoire's learning rate: `acetylcholineToLearningRate(repertoire.setLearningRate, min, max)`.
 
 ### Tick trace
 
